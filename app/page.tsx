@@ -163,7 +163,7 @@ export default function DashboardPage() {
               <div className="grid gap-3">
                 {[
                   { step: "01", title: "配置品牌", text: "品牌名、别名、官网域名、竞品，最多 5 个。" },
-                  { step: "02", title: "批量提问", text: "DeepSeek 联网搜索 + 真实回答，默认每条跑 3 次。" },
+                  { step: "02", title: "批量提问", text: "多平台联网搜索 + 真实回答，默认每条跑 3 次。" },
                   { step: "03", title: "看缺口", text: "提及率、首位率、SoV、来源域名、官网可见度。" },
                 ].map((item) => (
                   <div key={item.step} className="flex gap-3 rounded-xl border bg-card p-4">

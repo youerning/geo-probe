@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { DEFAULT_RUN_CONFIG } from "@/lib/config";
+import { DEFAULT_RUN_CONFIG, getRunProvider, resolveEndpoint } from "@/lib/config";
 import {
   createProbe,
   createRun,
@@ -9,7 +9,7 @@ import {
   listProbes,
   updateRun,
 } from "@/lib/db/repositories";
-import { DeepSeekApiError, runDeepSeekProbe, type DeepSeekConfig } from "@/lib/providers/deepseek";
+import { ProviderApiError, runProbe, type ProviderConfig } from "@/lib/providers";
 import type {
   Probe,
   ProbeError,
@@ -70,7 +70,7 @@ function cleanAnswer(input: string): string {
 }
 
 function toProbeError(error: unknown): ProbeError {
-  if (error instanceof DeepSeekApiError) {
+  if (error instanceof ProviderApiError) {
     return {
       message: error.message,
       code: error.code,
@@ -94,7 +94,7 @@ function buildProbe(params: {
   startedAt: string;
   latencyMs: number;
   attempts: number;
-  result?: Awaited<ReturnType<typeof runDeepSeekProbe>>;
+  result?: Awaited<ReturnType<typeof runProbe>>;
   error?: ProbeError;
 }): Probe {
   const { run, task, status, startedAt, latencyMs, attempts, result, error } = params;
@@ -145,17 +145,21 @@ async function executeProbe(params: {
   config: RunConfig;
   apiKey: string;
   baseUrl?: string;
+  workspace?: string;
   signal?: AbortSignal;
 }): Promise<Probe> {
-  const { run, task, config, apiKey, baseUrl, signal } = params;
+  const { run, task, config, apiKey, baseUrl, workspace, signal } = params;
   const startedAt = nowIso();
   const started = Date.now();
   let lastError: ProbeError | undefined;
   let attempts = 0;
+  const provider = getRunProvider(config);
 
-  const providerConfig: DeepSeekConfig = {
+  const providerConfig: ProviderConfig = {
+    provider,
     apiKey,
     baseUrl,
+    workspace,
     model: config.model,
     maxTokens: config.maxTokens,
     maxUses: config.maxUses,
@@ -171,7 +175,8 @@ async function executeProbe(params: {
     }
 
     try {
-      const result = await runDeepSeekProbe({
+      const result = await runProbe({
+        provider,
         prompt: task.promptText,
         config: providerConfig,
         signal,
@@ -214,7 +219,7 @@ async function executeProbe(params: {
       if (signal?.aborted) throw error;
       lastError = toProbeError(error);
       const retryable =
-        error instanceof DeepSeekApiError ? error.retryable : lastError.retryable === true;
+        error instanceof ProviderApiError ? error.retryable : lastError.retryable === true;
 
       if (!retryable || attempt >= MAX_ATTEMPTS) break;
       await sleep(1200 * attempt + Math.floor(Math.random() * 400));
@@ -253,11 +258,13 @@ async function runTasks(params: {
   config: RunConfig;
   apiKey: string;
   baseUrl?: string;
+  workspace?: string;
   concurrency: number;
   signal?: AbortSignal;
   onProgress?: (progress: RunProgress) => void;
 }): Promise<{ success: number; error: number; completed: number; cancelled: boolean }> {
-  const { run, tasks, config, apiKey, baseUrl, concurrency, signal, onProgress } = params;
+  const { run, tasks, config, apiKey, baseUrl, workspace, concurrency, signal, onProgress } =
+    params;
   const total = tasks.length;
   let completed = 0;
   let success = 0;
@@ -296,6 +303,7 @@ async function runTasks(params: {
           config,
           apiKey,
           baseUrl,
+          workspace,
           signal,
         });
         await createProbe(probe);
@@ -338,17 +346,20 @@ export async function startRun(params: {
   config: RunConfig;
   apiKey: string;
   baseUrl?: string;
+  workspace?: string;
   repeats?: number;
   concurrency?: number;
   name?: string;
   signal?: AbortSignal;
   onProgress?: (progress: RunProgress) => void;
 }): Promise<{ run: Run; probes: Probe[] }> {
-  const { project, prompts, config, apiKey, baseUrl, signal, onProgress } = params;
+  const { project, prompts, config, apiKey, baseUrl, workspace, signal, onProgress } = params;
   if (!prompts.length) throw new Error("至少选择一条提示词。");
 
   const repeats = params.repeats ?? config.repeats ?? DEFAULT_RUN_CONFIG.repeats;
   const concurrency = params.concurrency ?? config.concurrency ?? DEFAULT_RUN_CONFIG.concurrency;
+  const provider = getRunProvider(config);
+  const endpoint = resolveEndpoint(provider, { baseUrl, workspace });
   const previousRun = await getLatestCompletedRun(project.id);
 
   const run = await createRun({
@@ -357,9 +368,10 @@ export async function startRun(params: {
     status: "running",
     config: {
       ...config,
+      provider,
       repeats,
       concurrency,
-      endpoint: basenameUrl(baseUrl),
+      endpoint,
     },
     aliasSnapshot: [project.brand, ...project.competitors],
     promptSnapshot: prompts.map((prompt) => ({
@@ -380,9 +392,10 @@ export async function startRun(params: {
     outcome = await runTasks({
       run,
       tasks,
-      config: { ...config, repeats, concurrency },
+      config: { ...config, provider, repeats, concurrency },
       apiKey,
       baseUrl,
+      workspace,
       concurrency,
       signal,
       onProgress,
@@ -411,10 +424,11 @@ export async function resumeRun(params: {
   runId: string;
   apiKey: string;
   baseUrl?: string;
+  workspace?: string;
   signal?: AbortSignal;
   onProgress?: (progress: RunProgress) => void;
 }): Promise<{ run: Run; probes: Probe[] } | null> {
-  const { runId, apiKey, baseUrl, signal, onProgress } = params;
+  const { runId, apiKey, baseUrl, workspace, signal, onProgress } = params;
   const run = await getRun(runId);
   if (!run) return null;
 
@@ -450,6 +464,7 @@ export async function resumeRun(params: {
       config: run.config,
       apiKey,
       baseUrl,
+      workspace,
       concurrency: run.config.concurrency,
       signal,
       onProgress,
@@ -474,15 +489,11 @@ export async function resumeRun(params: {
   return { run: updated, probes };
 }
 
-function basenameUrl(baseUrl?: string): string {
-  const base = (baseUrl?.trim() || "https://api.deepseek.com").replace(/\/+$/, "");
-  return `${base}/anthropic/v1/messages`;
-}
-
 export async function retryFailedProbes(params: {
   runId: string;
   apiKey: string;
   baseUrl?: string;
+  workspace?: string;
   signal?: AbortSignal;
   onProgress?: (progress: RunProgress) => void;
 }): Promise<{ run: Run; probes: Probe[] } | null> {
@@ -517,6 +528,7 @@ export async function retryFailedProbes(params: {
         config: run.config,
         apiKey: params.apiKey,
         baseUrl: params.baseUrl,
+        workspace: params.workspace,
         signal: params.signal,
       });
       await createProbe(next);

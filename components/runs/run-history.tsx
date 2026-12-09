@@ -35,6 +35,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { RunStatusBadge } from "@/components/status-badge";
+import { getProviderLabel } from "@/lib/config";
 import { deleteRun } from "@/lib/db/repositories";
 import type { Probe, Run } from "@/lib/types";
 import { formatDateTime, formatDuration, formatPercent } from "@/lib/utils/format";
@@ -152,7 +153,8 @@ export function RunHistory({
                     <RunStatusBadge status={item.run.status} />
                   </TableCell>
                   <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
-                    {item.run.config.model}
+                    <div>{getProviderLabel(item.run.config.provider)}</div>
+                    <div className="text-[10px]">{item.run.config.model}</div>
                   </TableCell>
                   <TableCell className="hidden text-right text-xs tabular-nums sm:table-cell">
                     {item.successCount}/{item.run.plannedProbeCount}

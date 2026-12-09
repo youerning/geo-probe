@@ -68,6 +68,7 @@ export async function seedDemoProject(data: DemoData): Promise<Project> {
     status: "completed",
     config: {
       ...DEFAULT_RUN_CONFIG,
+      provider: "deepseek",
       model: data.model,
       repeats: 3,
       concurrency: 2,

@@ -1,4 +1,47 @@
-import type { AppSettings, RunConfig, SourceChannel, SourceOwnership } from "@/lib/types";
+import type {
+  AppSettings,
+  ProviderId,
+  RunConfig,
+  SourceChannel,
+  SourceOwnership,
+} from "@/lib/types";
+import {
+  ANTHROPIC_VERSION,
+  MODEL_MAP,
+  MODEL_OPTIONS,
+  PROVIDER_LIST,
+  PROVIDER_MAP,
+  PROVIDER_MODEL_MAP,
+  buildAnthropicTools,
+  buildHeaders,
+  buildResponsesTools,
+  getDefaultModel,
+  getProvider,
+  getProviderLabel,
+  getProviderModels,
+  isProviderId,
+  resolveEndpoint,
+} from "@/lib/providers/registry";
+
+export type { ModelOption, ProviderDefinition } from "@/lib/providers/types";
+
+export {
+  ANTHROPIC_VERSION,
+  MODEL_MAP,
+  MODEL_OPTIONS,
+  PROVIDER_LIST,
+  PROVIDER_MAP,
+  PROVIDER_MODEL_MAP,
+  buildAnthropicTools,
+  buildHeaders,
+  buildResponsesTools,
+  getDefaultModel,
+  getProvider,
+  getProviderLabel,
+  getProviderModels,
+  isProviderId,
+  resolveEndpoint,
+};
 
 export const APP_NAME = "GEO Probe";
 export const APP_VERSION = "0.1.1";
@@ -11,7 +54,6 @@ export const COMPANY_URL = "https://www.yuangouchang.com";
 export const COMPANY_NAME = "深圳市元构场智能科技有限公司";
 
 export const API_BASE_URL = "https://api.deepseek.com";
-export const ANTHROPIC_VERSION = "2023-06-01";
 export const DEFAULT_MODEL = "deepseek-v4-flash";
 
 export const SYSTEM_PROMPT =
@@ -23,6 +65,7 @@ export const RECOMMENDED_PROMPT_MAX = 20;
 export const MAX_PROMPT_COUNT = 50;
 
 export const DEFAULT_RUN_CONFIG: Omit<RunConfig, "endpoint"> = {
+  provider: "deepseek",
   model: DEFAULT_MODEL,
   maxTokens: 3000,
   maxUses: 5,
@@ -35,7 +78,11 @@ export const DEFAULT_RUN_CONFIG: Omit<RunConfig, "endpoint"> = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  provider: "deepseek",
   defaultModel: DEFAULT_MODEL,
+  providerModels: { deepseek: DEFAULT_MODEL },
+  providerBaseUrls: {},
+  qwenWorkspace: "",
   maxTokens: 3000,
   maxUses: 5,
   repeats: 3,
@@ -43,40 +90,51 @@ export const DEFAULT_SETTINGS: AppSettings = {
   customApiBase: "",
 };
 
-export type ModelOption = {
-  value: string;
-  label: string;
-  shortLabel: string;
-  description: string;
-  inputPerMillion: number;
-  outputPerMillion: number;
-  searchPerCall: number;
-};
+export function normalizeAppSettings(
+  stored: Partial<AppSettings> | undefined | null,
+): AppSettings {
+  const raw = stored ?? {};
+  const legacy = !isProviderId(raw.provider);
+  const provider: ProviderId = isProviderId(raw.provider) ? raw.provider : "deepseek";
+  const providerModels: Partial<Record<ProviderId, string>> = {
+    ...(raw.providerModels ?? {}),
+  };
+  const providerBaseUrls: Partial<Record<ProviderId, string>> = {
+    ...(raw.providerBaseUrls ?? {}),
+  };
 
-export const MODEL_OPTIONS: ModelOption[] = [
-  {
-    value: "deepseek-v4-flash",
-    label: "DeepSeek V4 Flash",
-    shortLabel: "V4 Flash",
-    description: "默认。速度快、成本低，支持联网搜索，适合批量探测。",
-    inputPerMillion: 0.3,
-    outputPerMillion: 1.2,
-    searchPerCall: 0.00075,
-  },
-  {
-    value: "deepseek-v4-pro",
-    label: "DeepSeek V4 Pro",
-    shortLabel: "V4 Pro",
-    description: "更强推理，成本约为 Flash 的 4 倍。遇到 Flash 搜索异常时可切换。",
-    inputPerMillion: 1.32,
-    outputPerMillion: 3.96,
-    searchPerCall: 0.00075,
-  },
-];
+  // 兼容旧版单平台设置；只有旧的、没有 provider 字段的设置才做迁移。
+  if (legacy && !providerModels[provider] && raw.defaultModel?.trim()) {
+    providerModels[provider] = raw.defaultModel.trim();
+  }
+  if (legacy && !providerBaseUrls[provider] && typeof raw.customApiBase === "string") {
+    providerBaseUrls[provider] = raw.customApiBase.trim();
+  }
 
-export const MODEL_MAP = Object.fromEntries(
-  MODEL_OPTIONS.map((model) => [model.value, model]),
-) as Record<string, ModelOption>;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...raw,
+    provider,
+    providerModels,
+    providerBaseUrls,
+    qwenWorkspace: typeof raw.qwenWorkspace === "string" ? raw.qwenWorkspace : "",
+    defaultModel: providerModels[provider]?.trim() || getProvider(provider).defaultModel,
+    customApiBase: providerBaseUrls[provider] ?? "",
+  };
+}
+
+export function getProviderBaseUrl(settings: AppSettings, provider: ProviderId): string {
+  const saved = settings.providerBaseUrls?.[provider];
+  if (typeof saved === "string" && saved.trim()) return saved.trim();
+  if (settings.provider === provider && settings.customApiBase.trim()) {
+    return settings.customApiBase.trim();
+  }
+  return "";
+}
+
+export function getRunProvider(config: { provider?: string } | undefined | null): ProviderId {
+  return isProviderId(config?.provider) ? config.provider : "deepseek";
+}
 
 export const PROMPT_TAGS = [
   {
@@ -155,9 +213,9 @@ export const STORAGE_KEYS = {
 export const DEMO_DATA_URL = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/demo/demo-data.json`;
 
 export const DISCLAIMER =
-  "结果由 AI 模型实时生成，同一问题多次提问可能得到不同答案。检索来源只代表搜索工具返回的网页，不代表模型逐句引用。结果仅供优化参考，不构成对任何公司或产品的评价。";
+  "结果由 AI 模型实时生成，同一问题多次提问可能得到不同答案。检索来源和回答引用只代表搜索工具返回或回答标注的网页，不代表模型逐句引用。结果仅供优化参考，不构成对任何公司或产品的评价。";
 
 export const PRIVACY_TEXT =
-  "GEO Probe 是纯静态应用：没有后端、没有遥测、没有第三方统计。API Key 只保存在你的浏览器里，并直接发送给 DeepSeek；项目、提示词、回答和来源数据全部存在浏览器 IndexedDB 中。";
+  "GEO Probe 是纯静态应用：没有后端、没有遥测、没有第三方统计。API Key 只保存在你的浏览器里，并直接发送给你选择的 AI 平台；项目、提示词、回答和来源数据全部存在浏览器 IndexedDB 中。";
 
-export const DEFAULT_PRICE_NOTE = "按 DeepSeek 峰值价估算，实际以账单为准。";
+export const DEFAULT_PRICE_NOTE = "按已收录的公开单价估算，实际以所选平台账单为准。";

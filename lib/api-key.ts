@@ -1,4 +1,6 @@
 import { STORAGE_KEYS } from "@/lib/config";
+import { isProviderId } from "@/lib/providers/registry";
+import type { ProviderId } from "@/lib/types";
 
 export type ApiKeyState = {
   key: string;
@@ -30,31 +32,63 @@ function safeRemove(storage: Storage | undefined, key: string): void {
   }
 }
 
-export function readApiKey(): ApiKeyState {
+function providerKey(provider: ProviderId): string {
+  return `${STORAGE_KEYS.apiKey}:${provider}`;
+}
+
+function providerSessionKey(provider: ProviderId): string {
+  return `${STORAGE_KEYS.sessionApiKey}:${provider}`;
+}
+
+function normalizeProvider(provider: string | undefined): ProviderId {
+  return isProviderId(provider) ? provider : "deepseek";
+}
+
+export function readApiKey(provider: ProviderId = "deepseek"): ApiKeyState {
   if (typeof window === "undefined") {
     return { key: "", persist: true, source: "none" };
   }
 
-  const local = safeGet(window.localStorage, STORAGE_KEYS.apiKey);
+  const id = normalizeProvider(provider);
+  const local = safeGet(window.localStorage, providerKey(id));
   if (local) return { key: local, persist: true, source: "local" };
 
-  const session = safeGet(window.sessionStorage, STORAGE_KEYS.sessionApiKey);
+  const session = safeGet(window.sessionStorage, providerSessionKey(id));
   if (session) return { key: session, persist: false, source: "session" };
+
+  // 旧版只有一个 DeepSeek Key，首次读取时迁移到 deepseek 命名空间。
+  if (id === "deepseek") {
+    const legacyLocal = safeGet(window.localStorage, STORAGE_KEYS.apiKey);
+    if (legacyLocal) {
+      writeApiKey("deepseek", legacyLocal, true);
+      return { key: legacyLocal, persist: true, source: "local" };
+    }
+    const legacySession = safeGet(window.sessionStorage, STORAGE_KEYS.sessionApiKey);
+    if (legacySession) {
+      writeApiKey("deepseek", legacySession, false);
+      return { key: legacySession, persist: false, source: "session" };
+    }
+  }
 
   return { key: "", persist: true, source: "none" };
 }
 
-export function writeApiKey(key: string, persist: boolean): ApiKeyState {
+export function writeApiKey(
+  provider: ProviderId = "deepseek",
+  key: string,
+  persist: boolean,
+): ApiKeyState {
   if (typeof window === "undefined") {
     return { key, persist, source: "none" };
   }
 
-  safeRemove(window.localStorage, STORAGE_KEYS.apiKey);
-  safeRemove(window.sessionStorage, STORAGE_KEYS.sessionApiKey);
+  const id = normalizeProvider(provider);
+  safeRemove(window.localStorage, providerKey(id));
+  safeRemove(window.sessionStorage, providerSessionKey(id));
 
   if (key) {
-    if (persist) safeSet(window.localStorage, STORAGE_KEYS.apiKey, key);
-    else safeSet(window.sessionStorage, STORAGE_KEYS.sessionApiKey, key);
+    if (persist) safeSet(window.localStorage, providerKey(id), key);
+    else safeSet(window.sessionStorage, providerSessionKey(id), key);
   }
 
   return {
@@ -64,8 +98,30 @@ export function writeApiKey(key: string, persist: boolean): ApiKeyState {
   };
 }
 
-export function clearApiKey(): void {
+export function clearApiKey(provider?: ProviderId): void {
   if (typeof window === "undefined") return;
+
+  if (provider) {
+    const id = normalizeProvider(provider);
+    safeRemove(window.localStorage, providerKey(id));
+    safeRemove(window.sessionStorage, providerSessionKey(id));
+    if (id === "deepseek") {
+      safeRemove(window.localStorage, STORAGE_KEYS.apiKey);
+      safeRemove(window.sessionStorage, STORAGE_KEYS.sessionApiKey);
+    }
+    return;
+  }
+
+  clearAllApiKeys();
+}
+
+export function clearAllApiKeys(): void {
+  if (typeof window === "undefined") return;
+
+  for (const id of ["deepseek", "doubao", "qwen", "yuanbao"] as const) {
+    safeRemove(window.localStorage, providerKey(id));
+    safeRemove(window.sessionStorage, providerSessionKey(id));
+  }
   safeRemove(window.localStorage, STORAGE_KEYS.apiKey);
   safeRemove(window.sessionStorage, STORAGE_KEYS.sessionApiKey);
 }

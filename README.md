@@ -2,7 +2,7 @@
 
 **你的品牌，被 AI 提到了吗？**
 
-开源的 GEO（生成式引擎优化）品牌提及检测工具。批量向 DeepSeek 提问，检测 AI 回答里有没有出现你的公司/产品名，追踪竞品声量、检索来源和官网可见度。
+开源的 GEO（生成式引擎优化）品牌提及检测工具。批量向 DeepSeek、豆包、千问、元宝提问，检测 AI 回答里有没有出现你的公司/产品名，追踪竞品声量、检索来源和官网可见度。
 
 纯静态 · 无后端 · 数据只存浏览器 · MIT
 
@@ -72,10 +72,25 @@ pnpm dev
 1. 点「先看示例数据」可以先浏览完整仪表盘；
 2. 或者「创建第一个项目」，填品牌、别名、官网域名、竞品；
 3. 去「提示词」添加 10–20 条问题；
-4. 去「设置」填 DeepSeek API Key；
-5. 去「运行探测」，选提示词，开始跑。
+4. 去「设置」选择平台，填对应平台的 API Key；千问还需要 Workspace；
+5. 去「运行探测」，选平台、模型和提示词，开始跑。
 
-默认模型是 `deepseek-v4-flash`，每条重复 3 次，并发 2。运行前会显示预计探测次数、费用和耗时。
+默认平台是 DeepSeek，默认模型 `deepseek-v4-flash`，每条重复 3 次，并发 2。运行前会显示预计探测次数、费用和耗时。
+
+## 支持的平台
+
+| 平台 | 协议 | 默认模型 | Key / 前置条件 | 浏览器直连 |
+| --- | --- | --- | --- | --- |
+| **DeepSeek** | Anthropic 兼容 | `deepseek-v4-flash` | DeepSeek 开放平台 API Key | ✅ 可用 |
+| **豆包** | Anthropic 兼容 | `doubao-seed-2-1-pro-260915` | 火山方舟 API Key；需开通「豆包搜索 custom 版」和对应模型 | ✅ 可用 |
+| **千问** | Anthropic 兼容 | `qwen4-max` | 阿里云百炼 API Key + Workspace；模型需支持 `web_search` | ❌ 无 CORS 头，需代理 |
+| **元宝** | OpenAI Responses | `hy4` | 腾讯云 TokenHub API Key；需开通联网搜索；`hy4-flash` 不支持 | ❌ 无 CORS 头，需代理 |
+
+- 每个平台的 Key 分开保存；切换平台不会覆盖。
+- 模型下拉是建议值，也可以直接输入该平台支持的自定义模型 ID。
+- 千问、元宝在纯静态页面里直连通常会被浏览器 CORS 拦截。可以先保存 Key 直接尝试，失败后按提示配置「自定义 API 地址」代理。
+- 元宝只返回回答里的 `url_citation` annotations，没有完整的 `web_search_tool_result`。本项目会把这些 URL 记入来源并标记为「回答引用」，但它不等于完整检索结果。
+- 非 DeepSeek 平台暂时没有可靠的公开单价，费用估算显示为「—」。
 
 ## 部署
 
@@ -128,7 +143,7 @@ docker run --rm -p 8080:80 geo-probe:dev
 
 几个必须知道的行为：
 
-- **镜像里没有 API Key。** 真实探测要在「设置」里填自己的 DeepSeek Key，或填自建代理地址（见下一节）。
+- **镜像里没有 API Key。** 真实探测要在「设置」里选择平台并填自己的 Key，或填自建代理地址（见下一节）。
 - **数据存在浏览器的 IndexedDB 里。** 容器是无状态的，不用挂卷，也没有服务端数据可备份；换浏览器、换设备、清站点数据都会看到不同或空的数据。要留存请在应用里导出。
 - **自托管实例的 sitemap / canonical 仍指向演示站** `geo-probe.youerning.top`（硬编码在 `app/layout.tsx` 和 `app/sitemap.ts`），`robots.txt` 同理。这是已知限制，不影响功能。
 - 局域网 `http://192.168.x.x:8080` 可以直接用；公网部署建议套一层 HTTPS 反代。要反代到子路径得自己 build：`docker build --build-arg NEXT_PUBLIC_BASE_PATH=/geo -t geo-probe:dev .`。
@@ -165,10 +180,11 @@ docker run --rm -p 8080:80 geo-probe:dev
 
 ```text
 Prompt
-  → DeepSeek Anthropic 兼容端点 /anthropic/v1/messages
-    → 服务端工具 web_search_20250305
-      → 搜索词 + 检索来源（title / URL / 位次）
-    → 最终回答 text
+  → Provider（DeepSeek / 豆包 / 千问 / 元宝）
+    → Anthropic Messages 或 OpenAI Responses
+      → 服务端 web_search 工具
+        → 搜索词 + 检索来源（title / URL / 位次）
+  → 最终回答 text
   → 品牌/竞品别名匹配
   → 检索来源规范化 + 域名/渠道/归属分类
   → 本地 IndexedDB
@@ -177,9 +193,11 @@ Prompt
 
 关键实现选择：
 
-- 用 Anthropic 兼容端点而不是 OpenAI Responses 端点，因为实测前者的 `web_search_tool_result` 能拿到来源 URL；后者的 `annotations` 为空。
-- 默认 `deepseek-v4-flash`。DeepSeek 文档写 `web_search` 只支持 `deepseek-v4-pro`，但 Anthropic 端点实测 Flash 可用；设置里可切 Pro。
-- 严格区分三件事：**Mention（回答里提到品牌）**、**Retrieved Source（搜索工具返回的网页）**、**Answer Link（回答里显式写的 URL）**。三者不是一回事。
+- **Anthropic 优先**：DeepSeek、豆包、千问优先走 Anthropic 兼容端点，因为 `web_search_tool_result` 能拿到搜索词、标题、URL 和位次。元宝只支持 Responses，退化为 `url_citation` annotations。
+- **Responses 适配器**：用于元宝，也兼容 DeepSeek/豆包/千问的 Responses 格式；解析 `web_search_call.action.sources` 和 `output_text.annotations`。
+- 默认平台是 DeepSeek，默认模型 `deepseek-v4-flash`。DeepSeek 文档写 `web_search` 只支持 `deepseek-v4-pro`，但 Anthropic 端点实测 Flash 可用；设置里可切 Pro。
+- **严格区分三件事**：**Mention（回答里提到品牌）**、**Retrieved Source（搜索工具返回的网页）**、**Answer Link（回答里显式写的 URL）**。三者不是一回事。元宝的 annotations 标记为 `citation`，不冒充 Retrieved Source。
+- 千问、元宝没有浏览器 CORS 头，纯静态部署需要自建代理；代理示例见 `examples/cloudflare-worker-proxy`。
 
 完整链路、指标公式和实现细节见 [`docs/how-it-works.md`](docs/how-it-works.md)；术语见 [`CONTEXT.md`](CONTEXT.md)，设计决策见 [`docs/adr`](docs/adr)。
 
@@ -212,7 +230,7 @@ Prompt
 ## 隐私
 
 - 没有后端，没有遥测，没有第三方统计脚本。
-- API Key 只保存在浏览器 `localStorage`（可选仅 `sessionStorage`），并直接发送给 DeepSeek。
+- API Key 只保存在浏览器 `localStorage`（可选仅 `sessionStorage`），并直接发送给你选择的 AI 平台。
 - 项目、提示词、回答、来源全部在浏览器 IndexedDB。
 - 导出的 JSON/CSV 包含完整回答和来源，可能含第三方内容；**API Key 永远不会被导出**。
 - 如果配置了自定义代理，请求会经过代理；请自行评估代理的可信度。
@@ -220,18 +238,19 @@ Prompt
 ## 已知限制
 
 - 结果由 AI 实时生成，同一问题多次提问会不同；默认每条跑 3 次就是为了看波动。
-- 本项目不是 DeepSeek 官方产品，不受 DeepSeek 背书。
-- 探测使用中性的 system prompt，不是 DeepSeek App 的内部提示词；结果不应等同于 App 的官方行为。
+- 本项目不是 DeepSeek / 豆包 / 千问 / 元宝官方产品，不受任何厂商背书。
+- 探测使用中性的 system prompt，不是各家 App 的内部提示词；结果不应等同于 App 的官方行为。
 - `web_search` 返回的是检索来源，不是逐句引用；没有 sentence-level citation 映射。
-- 来源标题/URL 由 DeepSeek 搜索返回，可能缺失、过期或被墙；本项目不做页面正文抓取。
+- 来源标题/URL 由各家搜索工具返回，可能缺失、过期或被墙；本项目不做页面正文抓取。
 - 榜单解析是启发式的，只对编号/项目符号列表有效；以完整回答为准。
-- v1 只支持 DeepSeek。豆包、千问、元宝的 API 能力不同，适配层用 capability flags 建模，后续再加。
-- 浏览器直连 DeepSeek 需要 CORS；目前实测可用，但未来可能变化。自定义代理是兜底方案。
+- 各平台 API 能力和模型名会变化：豆包需要开通联网搜索，千问需要 Workspace 且模型要支持 `web_search`，元宝要用 `hy4` 而不是 `hy4-flash`。
+- 千问、元宝没有浏览器 CORS 头，纯静态直连通常会被拦截；自定义代理是正式使用路径。
+- 元宝只有回答引用 annotations，没有完整检索结果；来源分析会标记为 `citation`，不能和完整 Retrieved Source 直接比较。
 - 示例数据是真实 AI 回答的快照，里面的价格、套餐、公司信息可能来自过时页面；以官方最新信息为准。
 
 ## Roadmap
 
-- [ ] 豆包 / 千问 / 元宝 Provider
+- [x] 豆包 / 千问 / 元宝 Provider
 - [ ] 来源摘要 / authority 增强（调 `/v1/tools/search`）
 - [ ] 来源页面健康检查（404 / 重定向）
 - [ ] 情感与描述准确性分析
@@ -256,7 +275,7 @@ pnpm demo:generate # 重新生成示例数据（需要 .env 里的 DEEPSEEK_API_
 app/                 Next.js 页面（静态导出）
 components/          UI、图表、抽屉、表单
 lib/analysis/        提及匹配、来源规范化、指标计算
-lib/providers/       DeepSeek 适配器
+lib/providers/       多平台适配器（Anthropic Messages / OpenAI Responses）
 lib/db/              Dexie / IndexedDB
 lib/export/          JSON / CSV / Markdown
 lib/demo/            示例数据种子
@@ -290,14 +309,14 @@ pnpm demo:generate
 
 ## English quickstart
 
-GEO Probe is a static, local-first GEO (Generative Engine Optimization) brand-mention probe. It asks DeepSeek a batch of real user questions, detects whether your company/product is mentioned, tracks competitor share of voice, and records the web sources the model retrieved.
+GEO Probe is a static, local-first GEO (Generative Engine Optimization) brand-mention probe. It asks DeepSeek, Doubao, Qwen, or Yuanbao a batch of real user questions, detects whether your company/product is mentioned, tracks competitor share of voice, and records the web sources the model retrieved.
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-Open `http://localhost:3000`, load the demo data (no API key needed), or create a project and add your DeepSeek API key in Settings.
+Open `http://localhost:3000`, load the demo data (no API key needed), or create a project and add the API key for your chosen provider in Settings. Qwen and Yuanbao usually need a proxy because their APIs do not send browser CORS headers.
 
 Deploy the static `out/` folder anywhere: Cloudflare Workers/Pages, Vercel, GitHub Pages, Netlify, or any static host. Or run the published image: `docker run -d -p 8080:80 youerning/geo-probe:latest` (also on `ghcr.io/youerning/geo-probe`).
 

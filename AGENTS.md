@@ -16,7 +16,8 @@ GEO Probe：纯静态、本地优先的 GEO 品牌提及检测工具。Next.js 1
 
 - `app/`：静态导出的页面；所有数据页都是 client component。
 - `lib/analysis/`：提及匹配、来源规范化、指标计算。改这里必须跑测试。
-- `lib/providers/deepseek.ts`：唯一 provider；Anthropic 兼容端点 + `web_search_20250305`。
+- `lib/providers/`：多平台 provider 注册表 + Anthropic / OpenAI Responses 适配器；DeepSeek/豆包/千问用 Anthropic，元宝用 Responses。
+- `lib/api-key.ts`：按平台分别保存 API Key；旧 DeepSeek Key 自动迁移。
 - `lib/runner.ts`：批次执行、重试、取消/恢复。
 - `lib/db/`：Dexie / IndexedDB；没有后端或数据库服务。
 - `lib/demo/seed.ts` + `public/demo/demo-data.json`：首次访问自动种入示例数据。
@@ -29,9 +30,11 @@ GEO Probe：纯静态、本地优先的 GEO 品牌提及检测工具。Next.js 1
 - `trailingSlash: true`：手写链接/`router.push` 必须带尾斜杠（如 `/runs/?run=...`），否则静态托管刷新会 404。
 - 无后端、无遥测、无第三方统计。API Key 只存在浏览器 localStorage/sessionStorage；不要提交 `.env`，不要写进导出、日志或示例数据。
 - `.env` 只给 `pnpm demo:generate` 用；应用本身不读它。线上是 BYOK，用户在设置里填 Key。
-- 代理模式：`customApiBase` 非空时允许空 Key；不要恢复“必须有 Key”的硬校验。
+- 代理模式：当前平台的自定义 API 地址（`providerBaseUrls` / `customApiBase`）非空时允许空 Key；不要恢复“必须有 Key”的硬校验。
 - “引用”在本项目 = 品牌提及（Mention）。必须区分 Mention / Retrieved Source / Answer Link；不要把检索来源说成引用来源。
-- DeepSeek OpenAI Responses 端点拿不到来源 URL，不要换回去。Anthropic 端点默认 `deepseek-v4-flash`，保留 `deepseek-v4-pro` 兜底。
+- DeepSeek OpenAI Responses 端点拿不到来源 URL，不要换回去。DeepSeek 默认仍走 Anthropic 端点，默认 `deepseek-v4-flash`，保留 `deepseek-v4-pro` 兜底；豆包/千问也走 Anthropic 兼容端点，元宝只能走 Responses。
+- 千问/元宝的接口没有浏览器 CORS 头，不能把“浏览器直连”当成默认可用路径；必须保留自定义代理地址和明确的失败提示。
+- 元宝只有 annotations，没有完整检索结果；来源必须标记为 `citation`（回答引用），不要当成 Retrieved Source。
 - 示例数据是真实 AI 回答快照，含公开价格和行业评论，有免责声明；不要默认当成脏数据清理。重新生成后必须检查电话、邮箱、身份证、法定代表人等 PII 再提交。
 - 不要提交 `out/`、`.next/`、`.env`、Playwright 快照。
 

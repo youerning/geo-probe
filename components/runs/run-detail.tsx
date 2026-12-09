@@ -48,6 +48,7 @@ import { SourcesTab } from "@/components/runs/sources-tab";
 import { LeaderboardTab } from "@/components/runs/leaderboard-tab";
 import { StabilityTab } from "@/components/runs/stability-tab";
 import { computePromptMetricsList, computeRunMetrics, emptyRunMetrics } from "@/lib/analysis/metrics";
+import { getProviderBaseUrl, getProviderLabel, getRunProvider } from "@/lib/config";
 import { deleteRun } from "@/lib/db/repositories";
 import { downloadRunProbesCsv, downloadRunSourcesCsv, downloadTextFile } from "@/lib/export/files";
 import { downloadRunJson } from "@/lib/export/files";
@@ -82,8 +83,11 @@ export function RunDetail({
   const probes = useProbes(runId);
   const previousProbes = useProbes(run?.previousRunId);
   const project = useProject(run?.projectId);
-  const apiKey = useApiKey();
   const { settings } = useAppSettings();
+  const runProvider = getRunProvider(run?.config);
+  const apiKey = useApiKey(runProvider);
+  const runBaseUrl = getProviderBaseUrl(settings, runProvider);
+  const runWorkspace = settings.qwenWorkspace;
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -170,8 +174,8 @@ export function RunDetail({
   };
 
   const handleResume = async () => {
-    if (!apiKey.key) {
-      toast.error("请先在设置里填写 API Key。");
+    if (!apiKey.key && !runBaseUrl) {
+      toast.error(`请先在设置里填写 ${getProviderLabel(runProvider)} API Key 或代理地址。`);
       router.push("/settings/");
       return;
     }
@@ -180,7 +184,8 @@ export function RunDetail({
       await resumeRun({
         runId: run.id,
         apiKey: apiKey.key,
-        baseUrl: settings.customApiBase,
+        baseUrl: runBaseUrl,
+        workspace: runWorkspace,
       });
       toast.success("未完成的探测已补跑。");
     } catch (error) {
@@ -191,8 +196,8 @@ export function RunDetail({
   };
 
   const handleRetry = async () => {
-    if (!apiKey.key) {
-      toast.error("请先在设置里填写 API Key。");
+    if (!apiKey.key && !runBaseUrl) {
+      toast.error(`请先在设置里填写 ${getProviderLabel(runProvider)} API Key 或代理地址。`);
       router.push("/settings/");
       return;
     }
@@ -201,7 +206,8 @@ export function RunDetail({
       await retryFailedProbes({
         runId: run.id,
         apiKey: apiKey.key,
-        baseUrl: settings.customApiBase,
+        baseUrl: runBaseUrl,
+        workspace: runWorkspace,
       });
       toast.success("失败项已重试。");
     } catch (error) {
@@ -240,6 +246,8 @@ export function RunDetail({
         description={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>{formatDateTime(run.startedAt)}</span>
+            <span>·</span>
+            <span>{getProviderLabel(run.config.provider)}</span>
             <span>·</span>
             <span>{run.config.model}</span>
             <span>·</span>

@@ -38,14 +38,18 @@ import {
   DEMO_URL,
   DISCLAIMER,
   GITHUB_URL,
-  MODEL_OPTIONS,
+  PROVIDER_LIST,
   PRIVACY_TEXT,
+  getProvider,
+  getProviderBaseUrl,
+  getProviderModels,
 } from "@/lib/config";
+import { clearAllApiKeys } from "@/lib/api-key";
 import { getDb } from "@/lib/db";
 import { clearUserData, listProjects, updateProject } from "@/lib/db/repositories";
 import { deleteDemo, restoreDemo } from "@/lib/demo/seed";
 import { downloadAllJson } from "@/lib/export/files";
-import type { ExportBundle } from "@/lib/types";
+import type { ExportBundle, ProviderId } from "@/lib/types";
 import { useApiKey } from "@/lib/hooks/use-api-key";
 import { useAppSettings } from "@/lib/hooks/use-app-settings";
 import { useAppStore } from "@/lib/hooks/use-app-store";
@@ -57,7 +61,7 @@ import {
   targetsToDrafts,
   type CompetitorDraft,
 } from "@/lib/project-utils";
-import { testDeepSeekKey } from "@/lib/providers/deepseek";
+import { testProviderKey } from "@/lib/providers";
 
 function SectionCard({
   icon: Icon,
@@ -97,8 +101,9 @@ export default function SettingsPage() {
   const setSelectedProjectId = useAppStore((state) => state.setSelectedProjectId);
   const projects = useProjects();
   const project = useProject(selectedProjectId);
-  const apiKey = useApiKey();
   const { settings, save: saveSettings } = useAppSettings();
+  const [provider, setProvider] = useState<ProviderId>(settings.provider);
+  const apiKey = useApiKey(provider);
 
   const [keyInput, setKeyInput] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -112,6 +117,7 @@ export default function SettingsPage() {
   const [repeats, setRepeats] = useState(settings.repeats);
   const [concurrency, setConcurrency] = useState(settings.concurrency);
   const [customApiBase, setCustomApiBase] = useState(settings.customApiBase);
+  const [qwenWorkspace, setQwenWorkspace] = useState(settings.qwenWorkspace);
 
   const [projectName, setProjectName] = useState("");
   const [brandLabel, setBrandLabel] = useState("");
@@ -127,22 +133,26 @@ export default function SettingsPage() {
     if (!apiKey.loaded) return;
     setKeyInput(apiKey.key);
     setPersistKey(apiKey.persist);
-  }, [apiKey.loaded, apiKey.key, apiKey.persist]);
+  }, [apiKey.loaded, apiKey.key, apiKey.persist, provider]);
 
   useEffect(() => {
+    setProvider(settings.provider);
     setDefaultModel(settings.defaultModel);
     setMaxTokens(String(settings.maxTokens));
     setMaxUses(settings.maxUses);
     setRepeats(settings.repeats);
     setConcurrency(settings.concurrency);
     setCustomApiBase(settings.customApiBase);
+    setQwenWorkspace(settings.qwenWorkspace);
   }, [
+    settings.provider,
     settings.defaultModel,
     settings.maxTokens,
     settings.maxUses,
     settings.repeats,
     settings.concurrency,
     settings.customApiBase,
+    settings.qwenWorkspace,
   ]);
 
   useEffect(() => {
@@ -154,10 +164,22 @@ export default function SettingsPage() {
     setCompetitors(targetsToDrafts(project.competitors));
   }, [project]);
 
+  const handleProviderChange = (nextProvider: ProviderId) => {
+    setProvider(nextProvider);
+    setKeyInput("");
+    setShowKey(false);
+    setDefaultModel(
+      settings.providerModels[nextProvider] ?? getProvider(nextProvider).defaultModel,
+    );
+    setCustomApiBase(getProviderBaseUrl(settings, nextProvider));
+    setTestResult(null);
+    void saveSettings({ provider: nextProvider });
+  };
+
   const handleSaveKey = () => {
     apiKey.save(keyInput, persistKey);
     setTestResult(null);
-    toast.success("API Key 已保存。");
+    toast.success(`${getProvider(provider).name} API Key 已保存。`);
   };
 
   const handleTestKey = async () => {
@@ -168,9 +190,11 @@ export default function SettingsPage() {
     setTesting(true);
     setTestResult(null);
     try {
-      const result = await testDeepSeekKey({
+      const result = await testProviderKey({
+        provider,
         apiKey: keyInput.trim(),
         baseUrl: customApiBase.trim(),
+        workspace: qwenWorkspace.trim(),
         model: defaultModel,
       });
       setTestResult({ ok: result.ok, message: result.message });
@@ -188,12 +212,14 @@ export default function SettingsPage() {
       return;
     }
     await saveSettings({
+      provider,
       defaultModel,
       maxTokens: Math.round(tokens),
       maxUses,
       repeats,
       concurrency,
       customApiBase: customApiBase.trim(),
+      qwenWorkspace: qwenWorkspace.trim(),
     });
     toast.success("默认参数已保存。");
   };
@@ -268,6 +294,7 @@ export default function SettingsPage() {
   const handleClear = async () => {
     if (!window.confirm("清除所有本地数据？包括项目、提示词、批次和回答。API Key 也会被删除。")) return;
     await clearUserData();
+    clearAllApiKeys();
     apiKey.clear();
     setSelectedProjectId(null);
     toast.success("本地数据已清除。");
@@ -291,6 +318,9 @@ export default function SettingsPage() {
     toast.success("示例数据已删除。");
   };
 
+  const providerDef = getProvider(provider);
+  const providerModels = getProviderModels(provider);
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -302,14 +332,14 @@ export default function SettingsPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         <SectionCard
           icon={KeyRound}
-          title="DeepSeek API Key"
-          description="Key 只保存在浏览器里，并直接发送给 DeepSeek；不会经过 GEO Probe 的服务器。"
+          title={`${providerDef.name} API Key`}
+          description={`Key 只保存在浏览器里，并直接发送给 ${providerDef.name}；不会经过 GEO Probe 的服务器。`}
           actions={
             apiKey.key ? (
               <Badge variant="secondary" className="bg-emerald-500/12 text-emerald-600">
                 已保存
               </Badge>
-            ) : settings.customApiBase.trim() ? (
+            ) : customApiBase.trim() || getProviderBaseUrl(settings, provider) ? (
               <Badge variant="secondary" className="bg-chart-1/12 text-chart-1">
                 代理模式
               </Badge>
@@ -320,6 +350,24 @@ export default function SettingsPage() {
             )
           }
         >
+          <div className="space-y-1.5">
+            <Label htmlFor="provider">平台</Label>
+            <NativeSelect
+              id="provider"
+              value={provider}
+              onChange={(event) => handleProviderChange(event.target.value as ProviderId)}
+            >
+              {PROVIDER_LIST.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </NativeSelect>
+            <p className="text-[11px] leading-5 text-muted-foreground">
+              {providerDef.notes.join(" ")}
+            </p>
+          </div>
+
           <div className="space-y-2">
             <Label htmlFor="api-key">API Key</Label>
             <div className="flex gap-2">
@@ -344,6 +392,22 @@ export default function SettingsPage() {
               <Button onClick={handleSaveKey}>保存</Button>
             </div>
           </div>
+
+          {providerDef.requiresWorkspace && (
+            <div className="space-y-1.5">
+              <Label htmlFor="qwen-workspace">Workspace</Label>
+              <Input
+                id="qwen-workspace"
+                value={qwenWorkspace}
+                onChange={(event) => setQwenWorkspace(event.target.value)}
+                placeholder="ws-..."
+                className="font-mono text-xs"
+              />
+              <p className="text-[11px] leading-5 text-muted-foreground">
+                千问需要 Workspace 才能构造直连地址。如果填写了代理地址，可以留空，由代理决定上游。
+              </p>
+            </div>
+          )}
 
           <div className="flex items-center justify-between rounded-lg border p-3">
             <div>
@@ -374,7 +438,7 @@ export default function SettingsPage() {
                   apiKey.clear();
                   setKeyInput("");
                   setTestResult(null);
-                  toast.success("API Key 已清除。");
+                  toast.success(`${providerDef.name} API Key 已清除。`);
                 }}
               >
                 <Trash2 />
@@ -390,9 +454,19 @@ export default function SettingsPage() {
             </Alert>
           )}
 
+          {providerDef.cors === "unsupported" && (
+            <Alert>
+              <AlertTitle>浏览器直连可能失败</AlertTitle>
+              <AlertDescription>
+                {providerDef.name} 的接口没有返回 CORS 头，纯静态页面直连通常会被浏览器拦截。
+                建议在下方填写代理地址；没有代理时仍可保存 Key，但运行可能失败。
+              </AlertDescription>
+            </Alert>
+          )}
+
           <p className="text-[11px] leading-5 text-muted-foreground">
-            获取 Key：DeepSeek 开放平台 → API Keys。Key 会以明文存在浏览器 localStorage（或 sessionStorage），
-            请勿在公共电脑上长期保存。
+            获取 Key：{providerDef.keyHint}。Key 会以明文存在浏览器 localStorage（或
+            sessionStorage），请勿在公共电脑上长期保存。
           </p>
         </SectionCard>
 
@@ -404,17 +478,25 @@ export default function SettingsPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="default-model">默认模型</Label>
-              <NativeSelect
+              <Input
                 id="default-model"
+                list={`default-model-options-${provider}`}
                 value={defaultModel}
                 onChange={(event) => setDefaultModel(event.target.value)}
-              >
-                {MODEL_OPTIONS.map((option) => (
+                placeholder={getProvider(provider).defaultModel}
+                className="font-mono text-xs"
+              />
+              <datalist id={`default-model-options-${provider}`}>
+                {providerModels.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
                 ))}
-              </NativeSelect>
+              </datalist>
+              <p className="text-[11px] leading-4 text-muted-foreground">
+                {providerModels.find((option) => option.value === defaultModel)?.description ??
+                  "可以直接输入该平台支持的模型 ID。"}
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="max-tokens">max_tokens</Label>
@@ -440,6 +522,11 @@ export default function SettingsPage() {
                   </option>
                 ))}
               </NativeSelect>
+              {providerDef.protocol === "responses" && (
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  当前平台走 Responses 协议，搜索次数上限可能被忽略。
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="repeats">每条重复</Label>
@@ -479,9 +566,11 @@ export default function SettingsPage() {
                 className="font-mono text-xs"
               />
               <p className="text-[11px] leading-5 text-muted-foreground">
-                留空则浏览器直连 DeepSeek。填了代理地址后，应用会请求
-                <code className="mx-1 rounded bg-muted px-1">{`{代理地址}/anthropic/v1/messages`}</code>
-                ，由代理注入 Key。示例见仓库 `examples/cloudflare-worker-proxy`。
+                当前平台为 {providerDef.name}，代理地址按平台分别保存。留空则使用平台默认地址。填代理地址后，应用会请求
+                <code className="mx-1 rounded bg-muted px-1">{`{代理地址}${providerDef.path}`}</code>
+                ；如果地址本身以 <code className="mx-1 rounded bg-muted px-1">/messages</code>
+                或 <code className="mx-1 rounded bg-muted px-1">/responses</code> 结尾，则直接使用。示例见仓库
+                `examples/cloudflare-worker-proxy`。
               </p>
             </div>
           </div>

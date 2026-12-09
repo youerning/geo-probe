@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     template: "%s · GEO Probe",
   },
   description:
-    "开源的 GEO 品牌提及检测工具：批量向 DeepSeek 提问，检测 AI 回答中是否出现你的公司/产品名，追踪竞品声量与检索来源。纯静态部署，数据只存浏览器本地。",
+    "开源的 GEO 品牌提及检测工具：批量向 DeepSeek、豆包、千问、元宝提问，检测 AI 回答中是否出现你的公司/产品名，追踪竞品声量与检索来源。纯静态部署，数据只存浏览器本地。",
   keywords: [
     "GEO",
     "生成式引擎优化",
@@ -31,6 +31,9 @@ export const metadata: Metadata = {
     "AEO",
     "品牌提及",
     "DeepSeek",
+    "豆包",
+    "千问",
+    "元宝",
     "引用检测",
   ],
   authors: [{ name: "深圳市元构场智能科技有限公司", url: "https://www.yuangouchang.com" }],

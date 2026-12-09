@@ -6,7 +6,7 @@ import {
   MODEL_MAP,
   SYSTEM_PROMPT,
 } from "../lib/config";
-import { runDeepSeekProbe } from "../lib/providers/deepseek";
+import { runProbe, ProviderApiError } from "../lib/providers";
 import type {
   DemoData,
   DemoProbe,
@@ -115,6 +115,9 @@ function loadDotEnv(): void {
 }
 
 function toProbeError(error: unknown): ProbeError {
+  if (error instanceof ProviderApiError) {
+    return { message: error.message, code: error.code, retryable: error.retryable };
+  }
   if (error instanceof Error) {
     return { message: error.message, retryable: false };
   }
@@ -142,9 +145,11 @@ export async function probeOnce(
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     attempts = attempt;
     try {
-      const result = await runDeepSeekProbe({
+      const result = await runProbe({
+        provider: "deepseek",
         prompt,
         config: {
+          provider: "deepseek",
           apiKey,
           model: MODEL,
           maxTokens: 3000,

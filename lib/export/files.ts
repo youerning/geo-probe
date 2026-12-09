@@ -1,5 +1,6 @@
 import Papa from "papaparse";
 import type { Probe, Project, Prompt, Run } from "@/lib/types";
+import { getProviderLabel } from "@/lib/config";
 import { downloadCsv, downloadJson, downloadText } from "@/lib/utils/download";
 import { nowIso } from "@/lib/utils/id";
 
@@ -51,6 +52,7 @@ export function probesToCsv(probes: Probe[], run: Run): string {
     return {
       run_id: probe.runId,
       run_name: run.name,
+      provider: getProviderLabel(run.config.provider),
       project_id: probe.projectId,
       prompt_id: probe.promptId,
       prompt: probe.promptText,
@@ -100,6 +102,7 @@ export function sourcesToCsv(probes: Probe[], run: Run): string {
           host: source.host,
           domain: source.domain,
           platform: source.platform,
+          kind: source.kind ?? "retrieved",
           channel: source.channel,
           ownership: source.ownership,
           page_age: source.pageAge ?? "",

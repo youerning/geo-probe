@@ -19,6 +19,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -26,18 +27,21 @@ import { NoProjectState } from "@/components/no-project-state";
 import { PageHeader } from "@/components/page-header";
 import { TagList } from "@/components/tag-badge";
 import { EmptyState } from "@/components/empty-state";
-import { estimateCost } from "@/lib/analysis/metrics";
+import { estimateCost, hasKnownPricing } from "@/lib/analysis/metrics";
 import {
   DEFAULT_RUN_CONFIG,
-  MODEL_OPTIONS,
+  PROVIDER_LIST,
+  getProvider,
+  getProviderBaseUrl,
+  getProviderModels,
+  resolveEndpoint,
 } from "@/lib/config";
-import { buildMessagesUrl } from "@/lib/providers/deepseek";
 import { startRun, type RunProgress } from "@/lib/runner";
 import { useApiKey } from "@/lib/hooks/use-api-key";
 import { useAppSettings } from "@/lib/hooks/use-app-settings";
 import { useAppStore } from "@/lib/hooks/use-app-store";
 import { useProject, usePrompts, useProbes, useRuns } from "@/lib/hooks/use-data";
-import type { RunConfig } from "@/lib/types";
+import type { ProviderId, RunConfig } from "@/lib/types";
 import { formatCurrency, formatDuration } from "@/lib/utils/format";
 
 const FALLBACK_AVG = { input: 13_000, output: 1_800, searches: 4, latency: 15_000 };
@@ -50,12 +54,15 @@ export default function RunPage() {
   const runs = useRuns(project?.id);
   const latestRun = runs?.[0];
   const latestProbes = useProbes(latestRun?.id);
-  const apiKey = useApiKey();
-  const { settings } = useAppSettings();
+  const { settings, save: saveSettings } = useAppSettings();
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const initializedProjectRef = useRef<string | null>(null);
-  const [model, setModel] = useState(settings.defaultModel);
+  const [provider, setProvider] = useState<ProviderId>(settings.provider);
+  const apiKey = useApiKey(provider);
+  const [model, setModel] = useState(
+    settings.providerModels[provider] ?? getProvider(provider).defaultModel,
+  );
   const [repeats, setRepeats] = useState(settings.repeats);
   const [concurrency, setConcurrency] = useState(settings.concurrency);
   const [maxUses, setMaxUses] = useState(settings.maxUses);
@@ -72,11 +79,26 @@ export default function RunPage() {
   }, [project, prompts]);
 
   useEffect(() => {
-    setModel(settings.defaultModel);
+    setProvider(settings.provider);
+    setModel(settings.providerModels[settings.provider] ?? getProvider(settings.provider).defaultModel);
     setRepeats(settings.repeats);
     setConcurrency(settings.concurrency);
     setMaxUses(settings.maxUses);
-  }, [settings.defaultModel, settings.repeats, settings.concurrency, settings.maxUses]);
+  }, [
+    settings.provider,
+    settings.providerModels,
+    settings.repeats,
+    settings.concurrency,
+    settings.maxUses,
+  ]);
+
+  const handleProviderChange = (nextProvider: ProviderId) => {
+    setProvider(nextProvider);
+    const nextModel =
+      settings.providerModels[nextProvider] ?? getProvider(nextProvider).defaultModel;
+    setModel(nextModel);
+    void saveSettings({ provider: nextProvider, defaultModel: nextModel });
+  };
 
   useEffect(() => {
     if (!running) return;
@@ -108,9 +130,13 @@ export default function RunPage() {
     };
   }, [latestProbes]);
 
-  const proxyMode = Boolean(settings.customApiBase.trim());
+  const providerDef = getProvider(provider);
+  const providerModels = getProviderModels(provider);
+  const providerBaseUrl = getProviderBaseUrl(settings, provider);
+  const proxyMode = Boolean(providerBaseUrl);
   const canRun = Boolean(apiKey.key) || proxyMode;
   const planned = selectedPrompts.length * repeats;
+  const pricingKnown = hasKnownPricing(model);
   const estimatedCost = estimateCost(
     averages.input * planned,
     averages.output * planned,
@@ -164,20 +190,39 @@ export default function RunPage() {
       return;
     }
     if (!apiKey.key && !proxyMode) {
-      toast.error("请先在设置里填写 DeepSeek API Key，或配置代理地址。");
+      toast.error(`请先在设置里填写 ${providerDef.name} API Key，或配置代理地址。`);
       router.push("/settings/");
+      return;
+    }
+    if (!model.trim()) {
+      toast.error("请填写模型 ID。");
+      return;
+    }
+
+    let endpoint: string;
+    try {
+      endpoint = resolveEndpoint(provider, {
+        baseUrl: providerBaseUrl,
+        workspace: settings.qwenWorkspace,
+      });
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught);
+      toast.error(message);
       return;
     }
 
     const config: RunConfig = {
       ...DEFAULT_RUN_CONFIG,
+      provider,
       model,
       maxTokens: settings.maxTokens,
       maxUses,
       repeats,
       concurrency,
-      endpoint: buildMessagesUrl(settings.customApiBase),
+      endpoint,
     };
+
+    await saveSettings({ provider, defaultModel: model });
 
     setError(null);
     setRunning(true);
@@ -198,7 +243,8 @@ export default function RunPage() {
         prompts: selectedPrompts,
         config,
         apiKey: apiKey.key,
-        baseUrl: settings.customApiBase,
+        baseUrl: providerBaseUrl,
+        workspace: settings.qwenWorkspace,
         repeats,
         concurrency,
         signal: controller.signal,
@@ -248,11 +294,23 @@ export default function RunPage() {
       {!canRun && apiKey.loaded && (
         <Alert>
           <KeyRound />
-          <AlertTitle>还没有 DeepSeek API Key</AlertTitle>
+          <AlertTitle>还没有 {providerDef.name} API Key</AlertTitle>
           <AlertDescription>
             真实探测需要你的 Key，或在设置里配置一个代理地址。
             <Link href="/settings/" className="underline underline-offset-2">去设置</Link>
             。示例数据和历史批次不需要 Key。
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {providerDef.cors === "unsupported" && !proxyMode && (
+        <Alert>
+          <AlertTriangle />
+          <AlertTitle>{providerDef.name} 浏览器直连可能失败</AlertTitle>
+          <AlertDescription>
+            该平台接口没有返回 CORS 头，纯静态页面直连通常会被拦截。建议在
+            <Link href="/settings/" className="mx-1 underline underline-offset-2">设置</Link>
+            里填写代理地址。
           </AlertDescription>
         </Alert>
       )}
@@ -324,21 +382,42 @@ export default function RunPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="model">模型</Label>
+                <Label htmlFor="provider">平台</Label>
                 <NativeSelect
+                  id="provider"
+                  value={provider}
+                  onChange={(event) => handleProviderChange(event.target.value as ProviderId)}
+                  disabled={running}
+                >
+                  {PROVIDER_LIST.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="model">模型</Label>
+                <Input
                   id="model"
+                  list={`run-model-options-${provider}`}
                   value={model}
                   onChange={(event) => setModel(event.target.value)}
                   disabled={running}
-                >
-                  {MODEL_OPTIONS.map((option) => (
+                  placeholder={providerDef.defaultModel}
+                  className="font-mono text-xs"
+                />
+                <datalist id={`run-model-options-${provider}`}>
+                  {providerModels.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
                   ))}
-                </NativeSelect>
+                </datalist>
                 <p className="text-[11px] leading-4 text-muted-foreground">
-                  {MODEL_OPTIONS.find((option) => option.value === model)?.description}
+                  {providerModels.find((option) => option.value === model)?.description ??
+                    "可以直接输入该平台支持的模型 ID。"}
                 </p>
               </div>
 
@@ -391,6 +470,7 @@ export default function RunPage() {
                 </NativeSelect>
                 <p className="text-[11px] text-muted-foreground">
                   搜索次数越多，输入 token 和费用越高。
+                  {providerDef.protocol === "responses" && " 当前平台走 Responses 协议，上限可能被忽略。"}
                 </p>
               </div>
 
@@ -407,7 +487,9 @@ export default function RunPage() {
                     <Wallet className="size-3.5" />
                     预计费用
                   </span>
-                  <span className="font-medium tabular-nums">{formatCurrency(estimatedCost)}</span>
+                  <span className="font-medium tabular-nums">
+                    {pricingKnown ? formatCurrency(estimatedCost) : "—"}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -419,7 +501,8 @@ export default function RunPage() {
                   </span>
                 </div>
                 <p className="pt-1 text-[10px] leading-4 text-muted-foreground">
-                  按上次成功批次的平均 token / 耗时估算，实际以 DeepSeek 账单为准。
+                  按上次成功批次的平均 token / 耗时估算，实际以 {providerDef.name} 账单为准。
+                  {!pricingKnown && " 该平台暂无公开单价，费用显示为 —。"}
                 </p>
               </div>
 

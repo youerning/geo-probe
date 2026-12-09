@@ -26,6 +26,14 @@ _Avoid_: 任务、批次（中文 UI 可用“批次”，代码和文档用 Run
 一个 Prompt 在一个 Provider 上的一次执行。
 _Avoid_: 请求、样本
 
+**Provider**:
+一个提供 AI 模型和联网搜索能力的平台，例如 DeepSeek、豆包、千问、元宝。每个 Provider 有自己的端点、鉴权、模型和响应协议。
+_Avoid_: 渠道、厂商（“渠道”在本项目专指来源渠道）
+
+**Provider Protocol**:
+Provider 使用的请求/响应协议：Anthropic Messages 或 OpenAI Responses。DeepSeek/豆包/千问优先用 Anthropic 兼容端点，元宝只用 Responses。
+_Avoid_: API 格式（太泛）
+
 ### 结果
 
 **Mention（引用）**:
@@ -39,6 +47,10 @@ _Avoid_: 引用来源、Citation（模型不一定使用它）
 **Answer Link**:
 AI 在最终回答里显式写出的 URL。
 _Avoid_: 引用来源（它比 Retrieved Source 更接近“引用”，但仍不等于逐句归因）
+
+**Answer Citation（回答引用）**:
+Provider 在回答文本上返回的 `url_citation` annotations。元宝只有这种来源信号，没有完整的 `web_search_tool_result`；本项目把它记入来源列表但标记为 `citation`，不与 Retrieved Source 混为一谈。
+_Avoid_: 检索来源（不是完整检索结果）
 
 **Source Domain**:
 Retrieved Source 的主域名，用于域名统计。

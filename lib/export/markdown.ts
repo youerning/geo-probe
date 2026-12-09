@@ -1,6 +1,6 @@
 import type { Probe, Prompt, Run, RunMetrics } from "@/lib/types";
 import { formatCurrency, formatDateTime, formatPercent } from "@/lib/utils/format";
-import { APP_NAME, APP_VERSION, DISCLAIMER } from "@/lib/config";
+import { APP_NAME, APP_VERSION, DISCLAIMER, getProviderLabel } from "@/lib/config";
 
 export function runToMarkdown(params: {
   run: Run;
@@ -15,6 +15,7 @@ export function runToMarkdown(params: {
   lines.push("");
   lines.push(`- 项目：${run.projectId}`);
   lines.push(`- 时间：${formatDateTime(run.startedAt)}`);
+  lines.push(`- 平台：${getProviderLabel(run.config.provider)}`);
   lines.push(`- 模型：${run.config.model}`);
   lines.push(`- 批次状态：${run.status}`);
   lines.push(`- 探测数：${metrics.successCount}/${metrics.probeCount}`);

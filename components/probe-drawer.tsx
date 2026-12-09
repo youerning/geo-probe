@@ -192,7 +192,7 @@ export function ProbeDrawer({
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-1.5 text-sm font-medium">
                 <ExternalLink className="size-4 text-chart-1" />
-                检索来源
+                来源
               </h3>
               <span className="text-[11px] text-muted-foreground">
                 {probe.sources.length} 个网页 · 不代表逐句引用
@@ -223,6 +223,11 @@ export function ProbeDrawer({
                             <span className="text-[10px] text-muted-foreground">{source.platform}</span>
                             <OwnershipBadge ownership={source.ownership} className="text-[10px]" />
                             <ChannelBadge channel={source.channel} className="text-[10px]" />
+                            {source.kind === "citation" && (
+                              <Badge variant="outline" className="text-[10px] font-normal">
+                                回答引用
+                              </Badge>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -323,6 +328,7 @@ export function ProbeDrawer({
 
           <div className="rounded-lg border bg-muted/20 p-3 text-[11px] leading-5 text-muted-foreground">
             “提及”按别名匹配；“检索来源”是搜索工具返回的网页，不代表模型逐句引用。来源出现率不等于引用率。
+            标记为“回答引用”的来源来自响应 annotations，不是完整检索结果。
           </div>
         </div>
       </SheetContent>

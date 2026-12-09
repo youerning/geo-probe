@@ -29,6 +29,7 @@ const RUN: Run = {
   name: "测试批次",
   status: "completed",
   config: {
+    provider: "deepseek",
     model: "deepseek-v4-flash",
     maxTokens: 3000,
     maxUses: 5,

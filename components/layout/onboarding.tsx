@@ -79,7 +79,7 @@ export function Onboarding() {
             你的品牌，被 AI 提到了吗？
           </h1>
           <p className="mx-auto mt-3 max-w-xl text-balance text-sm leading-6 text-muted-foreground sm:text-base">
-            批量向 DeepSeek 提问，检测 AI 回答里有没有出现你的公司或产品名，追踪竞品声量、检索来源和官网可见度。
+            批量向 DeepSeek、豆包、千问、元宝提问，检测 AI 回答里有没有出现你的公司或产品名，追踪竞品声量、检索来源和官网可见度。
           </p>
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
             <Button size="lg" onClick={() => setDialogOpen(true)}>

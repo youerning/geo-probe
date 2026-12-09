@@ -1,5 +1,4 @@
 import {
-  DEFAULT_MODEL,
   MODEL_MAP,
   PROMPT_TAGS,
   SOURCE_CHANNEL_LABELS,
@@ -460,12 +459,17 @@ export function estimateCost(
   webSearchRequests: number,
   model: string,
 ): number {
-  const prices = MODEL_MAP[model] ?? MODEL_MAP[DEFAULT_MODEL];
+  const prices = MODEL_MAP[model];
+  if (!prices || !prices.pricingKnown) return 0;
   return (
     (inputTokens / 1_000_000) * prices.inputPerMillion +
     (outputTokens / 1_000_000) * prices.outputPerMillion +
     webSearchRequests * prices.searchPerCall
   );
+}
+
+export function hasKnownPricing(model: string): boolean {
+  return MODEL_MAP[model]?.pricingKnown === true;
 }
 
 function buildInsights(

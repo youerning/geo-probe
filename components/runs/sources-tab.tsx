@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Globe2, Search, ShieldCheck, Waves } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,11 @@ export function SourcesTab({
   const [ownership, setOwnership] = useState<"all" | SourceOwnership>("all");
   const [channel, setChannel] = useState<"all" | SourceChannel>("all");
   const [sort, setSort] = useState<"appearance" | "rank" | "occurrences">("appearance");
+
+  const citationCount = probes.reduce(
+    (sum, probe) => sum + probe.sources.filter((source) => source.kind === "citation").length,
+    0,
+  );
 
   const queries = useMemo(() => {
     const map = new Map<string, number>();
@@ -110,6 +116,16 @@ export function SourcesTab({
           icon={Search}
         />
       </div>
+
+      {citationCount > 0 && (
+        <Alert>
+          <AlertTitle>本批次包含回答引用</AlertTitle>
+          <AlertDescription>
+            有 {citationCount} 个来源来自响应 annotations（回答引用），不是完整检索结果。
+            它们会参与域名统计，但不能和完整的 Retrieved Source 直接比较。
+          </AlertDescription>
+        </Alert>
+      )}
 
       {queries.length > 0 && (
         <Card>

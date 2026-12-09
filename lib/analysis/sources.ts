@@ -283,6 +283,7 @@ export function normalizeSources(rawSources: RawSource[], targets: Target[]): Se
         existing.title = raw.title;
       }
       if (!existing.pageAge && raw.pageAge) existing.pageAge = raw.pageAge;
+      if (raw.kind === "retrieved") existing.kind = "retrieved";
       continue;
     }
 
@@ -295,6 +296,7 @@ export function normalizeSources(rawSources: RawSource[], targets: Target[]): Se
       domain: parts.domain,
       platform: classification.platform,
       pageAge: raw.pageAge,
+      kind: raw.kind ?? "retrieved",
       channel: classification.channel,
       ownership: classification.ownership,
       competitorId: classification.competitorId,

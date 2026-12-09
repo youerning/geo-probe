@@ -1,3 +1,5 @@
+export type ProviderId = "deepseek" | "doubao" | "qwen" | "yuanbao";
+
 export type TargetKind = "brand" | "competitor";
 
 export type Target = {
@@ -32,6 +34,7 @@ export type Prompt = {
 };
 
 export type RunConfig = {
+  provider: ProviderId;
   model: string;
   maxTokens: number;
   maxUses: number;
@@ -96,6 +99,8 @@ export type SourceOccurrence = {
   rank: number;
 };
 
+export type RawSourceKind = "retrieved" | "citation";
+
 export type RawSource = {
   queryId: string;
   query: string;
@@ -103,6 +108,9 @@ export type RawSource = {
   title: string;
   url: string;
   pageAge: string | null;
+  kind?: RawSourceKind;
+  snippet?: string;
+  siteName?: string;
 };
 
 export type SearchSource = {
@@ -114,6 +122,7 @@ export type SearchSource = {
   domain: string;
   platform: string;
   pageAge: string | null;
+  kind?: RawSourceKind;
   channel: SourceChannel;
   ownership: SourceOwnership;
   competitorId?: string;
@@ -317,7 +326,11 @@ export type RunMetrics = {
 };
 
 export type AppSettings = {
+  provider: ProviderId;
   defaultModel: string;
+  providerModels: Partial<Record<ProviderId, string>>;
+  providerBaseUrls: Partial<Record<ProviderId, string>>;
+  qwenWorkspace: string;
   maxTokens: number;
   maxUses: number;
   repeats: number;
@@ -332,6 +345,9 @@ export type DemoProbeSource = {
   title: string;
   url: string;
   pageAge: string | null;
+  kind?: RawSourceKind;
+  snippet?: string;
+  siteName?: string;
 };
 
 export type DemoProbe = {

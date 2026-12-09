@@ -2,7 +2,7 @@
 
 本文讲的是代码实际怎么跑，而不是产品愿景。术语以 [`CONTEXT.md`](../CONTEXT.md) 为准；为什么这样设计见 [`docs/adr`](adr/)；只想快速上手可以看 [`README.md`](../README.md#它怎么工作)。
 
-一句话概括：**GEO Probe 把“批量向 AI 提问 → 保存回答和检索来源 → 在浏览器里做文本分析 → 算出指标”整条链路放在纯静态前端里完成。** 没有后端、没有数据库服务，DeepSeek API Key 和探测数据都不经过项目服务器。
+一句话概括：**GEO Probe 把“批量向 AI 提问 → 保存回答和检索来源 → 在浏览器里做文本分析 → 算出指标”整条链路放在纯静态前端里完成。** 没有后端、没有数据库服务，各平台 API Key 和探测数据都不经过项目服务器。
 
 ## 1. 全景
 
@@ -79,15 +79,16 @@ Run 还会记录 `previousRunId`（创建时最近一个 `completed` 或 `partia
 
 用户在“运行探测”页选择：
 
+- 平台（DeepSeek / 豆包 / 千问 / 元宝）；
 - 要跑的 Prompt；
-- 模型（默认 `deepseek-v4-flash`，可切 `deepseek-v4-pro`）；
+- 模型（每个平台有各自的默认模型）；
 - 每条 Prompt 重复次数（默认 3）；
 - 并发（1–3）；
 - 每次最多搜索次数（默认 5）。
 
-API Key 从 `localStorage` 或 `sessionStorage` 读取。设置里填了自定义 API 地址时进入代理模式，允许 Key 为空；此时请求不带 `x-api-key`，由代理自行处理鉴权。
+API Key 按平台分别从 `localStorage` 或 `sessionStorage` 读取。设置里填了自定义 API 地址时进入代理模式，允许 Key 为空；此时请求不带鉴权头，由代理自行处理。
 
-页面上的预计费用和耗时只是估算：优先用最近一个批次里成功 Probe 的平均 token、搜索次数和延迟；没有历史数据时用一组保守的默认值。真实账单以 DeepSeek 为准。
+页面上的预计费用和耗时只是估算：优先用最近一个批次里成功 Probe 的平均 token、搜索次数和延迟；没有历史数据时用一组保守的默认值。只有已收录公开单价的模型才显示费用，其余显示“—”。
 
 ### 3.2 建 Run、展开任务
 
@@ -125,8 +126,8 @@ Math.max(1, Math.min(concurrency, 3))
 `executeProbe()` 最多尝试 3 次（`MAX_ATTEMPTS = 3`）。一次完整尝试包括：
 
 1. 检查是否已被用户取消；
-2. 调用 DeepSeek，单次请求超时 180 秒；
-3. 把返回的 `text` 块拼成回答；
+2. 调用所选 Provider，单次请求超时 180 秒；
+3. 把返回的 `text` / `output_text` 拼成回答；
 4. 清理回答；
 5. 如果回答为空，按“可重试”处理。
 
@@ -180,33 +181,38 @@ Math.max(1, Math.min(concurrency, 3))
 
 关闭浏览器标签页会直接中断浏览器里的执行，但不会删除已经写入 IndexedDB 的结果。运行中页面会注册 `beforeunload` 提示，减少误关闭。
 
-## 4. 请求 DeepSeek 的具体形态
+## 4. 请求 Provider 的具体形态
 
-### 4.1 端点
+### 4.1 平台、协议与端点
 
-默认地址是：
+| 平台 | 协议 | 默认端点 | 鉴权 | 备注 |
+| --- | --- | --- | --- | --- |
+| DeepSeek | Anthropic Messages | `https://api.deepseek.com/anthropic/v1/messages` | `x-api-key` | 默认平台 |
+| 豆包 | Anthropic Messages 兼容 | `https://ark.cn-beijing.volces.com/api/compatible/v1/messages` | `x-api-key` | 需开通联网搜索 |
+| 千问 | Anthropic Messages 兼容 | `https://{workspace}.cn-beijing.maas.aliyuncs.com/apps/anthropic/v1/messages` | `Authorization: Bearer` | 需要 Workspace；无 CORS |
+| 元宝 | OpenAI Responses | `https://tokenhub.tencentmaas.com/v1/responses` | `Authorization: Bearer` | 只有 annotations；无 CORS |
 
-```text
-https://api.deepseek.com/anthropic/v1/messages
-```
+`resolveEndpoint()` 的规则是：
 
-`buildMessagesUrl()` 的规则是：
+- 自定义地址为空：使用该平台的默认 base + path；
+- 自定义地址以 `/messages` 或 `/responses` 结尾：直接当作完整 endpoint；
+- 其他情况：在末尾拼上该平台的 path；
+- 千问没有自定义地址、也没有 Workspace 时抛 `ProviderConfigError`。
 
-- 自定义地址为空：使用默认 `API_BASE_URL`；
-- 自定义地址以 `/anthropic/v1/messages` 结尾：直接使用；
-- 其他情况：在末尾拼上 `/anthropic/v1/messages`。
-
-请求头：
+请求头由 `buildHeaders()` 生成：
 
 ```http
 content-type: application/json
-anthropic-version: 2023-06-01
-x-api-key: <用户的 Key>   # 代理模式下可省略
+anthropic-version: 2023-06-01   # 仅 Anthropic 协议
+x-api-key: <Key>                # DeepSeek / 豆包
+authorization: Bearer <Key>     # 千问 / 元宝
 ```
+
+代理模式下 Key 可以为空；此时不会带鉴权头，由代理注入或透传。
 
 ### 4.2 请求体
 
-请求体只包含一次用户消息和一个服务端搜索工具：
+**Anthropic Messages**（DeepSeek / 豆包 / 千问）只包含一次用户消息和一个服务端搜索工具：
 
 ```json
 {
@@ -230,34 +236,50 @@ x-api-key: <用户的 Key>   # 代理模式下可省略
 }
 ```
 
+**OpenAI Responses**（元宝，也兼容其他平台的 Responses 格式）：
+
+```json
+{
+  "model": "hy4",
+  "max_output_tokens": 3000,
+  "instructions": "你是一个乐于助人的助手。请直接回答用户问题。",
+  "input": "用户的问题",
+  "tools": [{ "type": "web_search" }],
+  "temperature": 1
+}
+```
+
 几个关键选择：
 
-- 使用 **Anthropic 兼容端点**，而不是 OpenAI Responses 端点。实测前者的 `web_search_tool_result` 能拿到来源 URL，后者的 `annotations` 为空。
-- 使用服务端工具 `web_search_20250305`，让模型自己决定搜什么、搜几次。`max_uses` 限制单次探测的搜索次数，默认 5。
-- system prompt 是固定的中性提示词，版本记录在 `SYSTEM_PROMPT_VERSION`。它不是 DeepSeek App 的内部提示词，所以结果不应等同于 App 的官方行为。
-- 默认模型是 `deepseek-v4-flash`。DeepSeek 文档写 `web_search` 只支持 `deepseek-v4-pro`，但该端点实测 Flash 可用；如果遇到搜索异常，可以在设置里切到 Pro。
+- **Anthropic 优先**：DeepSeek、豆包、千问优先走 Anthropic 兼容端点，因为 `web_search_tool_result` 能拿到搜索词、标题、URL 和位次。
+- 元宝只支持 Responses；它没有完整的 `web_search_tool_result`，只能用 `output_text.annotations`。
+- 使用服务端搜索工具，让模型自己决定搜什么、搜几次。Anthropic 工具支持 `max_uses`；元宝的 Responses 请求暂不保证支持搜索次数上限。
+- system prompt / instructions 是固定的中性提示词，版本记录在 `SYSTEM_PROMPT_VERSION`。它不是各家 App 的内部提示词，结果不应等同于 App 的官方行为。
+- 默认平台 DeepSeek，默认模型 `deepseek-v4-flash`。DeepSeek 文档写 `web_search` 只支持 `deepseek-v4-pro`，但该端点实测 Flash 可用；如果遇到搜索异常，可以在设置里切到 Pro。
 
 ### 4.3 响应解析
 
 Provider 只负责把供应商响应转成统一结构，不做指标计算。解析出的内容有：
 
-| 字段 | 来源 |
-| --- | --- |
-| `answer` | 所有 `type: "text"` 块的文本拼接 |
-| `queries` | `server_tool_use` 块里的 `input.query`，按出现顺序编号 |
-| `sources` | `web_search_tool_result` 块里的 `web_search_result` 数组 |
-| `usage` | `usage.input_tokens`、`output_tokens`、`cache_read_input_tokens`、`server_tool_use.web_search_requests` |
-| `requestId` | 响应顶层 `id` |
-| `stopReason` | 响应顶层 `stop_reason` |
-| `model` | 响应里的实际模型名，缺失时回退到请求模型 |
+| 字段 | Anthropic 来源 | Responses 来源 |
+| --- | --- | --- |
+| `answer` | 所有 `type: "text"` 块的文本拼接 | `message` → `output_text` 拼接 |
+| `queries` | `server_tool_use` 的 `input.query` / `input.queries` | `web_search_call.action.query` / `queries` |
+| `sources` | `web_search_tool_result` 的 `web_search_result` | `action.sources`，没有时用 `output_text.annotations` |
+| `usage` | `usage.input_tokens`、`output_tokens`、缓存字段、`server_tool_use.web_search_requests` | `usage.input_tokens`、`output_tokens`、`input_tokens_details.cached_tokens`、`tool_usage` |
+| `requestId` | 响应顶层 `id` | 响应顶层 `id` |
+| `stopReason` | 响应顶层 `stop_reason` | `incomplete_details.reason` / `status` |
+| `model` | 响应里的实际模型名，缺失时回退到请求模型 | 同左 |
 
-来源的位次是**每个搜索词内部**从 1 开始重新计数的，不是全局排名。同一个 URL 可能被多个搜索词返回，后续由分析层合并。
+补充规则：
 
-`content` 里如果出现 `web_search_tool_result` 的错误对象（而不是结果数组），对应的搜索词会记录 `error`，但不影响整个 Probe 成功。
-
-有些搜索调用返回的是内部 ID（例如 `ws_call_id=...` 或 `call_...`），这类搜索词会显示为「内部检索」，但仍然保留它返回的来源。
-
-这里没有网页正文抓取。GEO Probe 保存的是搜索工具返回的 title、URL、page age 和位次；页面是否 404、内容是否过期，需要在外部验证。
+- Anthropic 的 `input.queries` 是数组，多个 query 会合并成一个搜索词展示，避免同一批结果重复计数。
+- `open_page` 这类非 search 的 `server_tool_use` 会被跳过；`web_fetch_tool_result` 不计入搜索来源。
+- Responses 的 `action.sources` 优先；只有在完全没有 `action.sources` 时才用 annotations 兜底，并标记 `kind: "citation"`（元宝、部分豆包响应）。
+- 来源的位次是**每个搜索词内部**从 1 开始重新计数的，不是全局排名。同一个 URL 可能被多个搜索词返回，后续由分析层合并。
+- `content` 里如果出现 `web_search_tool_result` 的错误对象（而不是结果数组），对应的搜索词会记录 `error`，但不影响整个 Probe 成功。
+- 有些搜索调用返回的是内部 ID（例如 `ws_call_id=...` 或 `call_...`），这类搜索词会显示为「内部检索」，但仍然保留它返回的来源。
+- 这里没有网页正文抓取。GEO Probe 保存的是搜索工具返回的 title、URL、page age、摘要和位次；页面是否 404、内容是否过期，需要在外部验证。
 
 ## 5. 回答后处理
 
@@ -433,7 +455,7 @@ cost =
   webSearchRequests × searchPerCall
 ```
 
-价格来自 `MODEL_OPTIONS`，按 DeepSeek 峰值价估算。搜索失败但产生请求时，计费仍以供应商账单为准；这里的数字只用于运行前预估。
+价格来自各平台的 `MODEL_OPTIONS`。只有 `pricingKnown: true` 的模型会计算费用；其他平台显示“—”。搜索失败但产生请求时，计费仍以供应商账单为准；这里的数字只用于运行前预估。
 
 ## 7. 仪表盘洞察是怎么来的
 
@@ -507,24 +529,24 @@ API Key **不在 IndexedDB 里**：
 ### 9.1 隐私模型
 
 - 应用是 Next.js 静态导出，没有后端、没有遥测、没有第三方统计脚本。
-- 浏览器直接请求 DeepSeek；配置自定义代理时请求经过代理，需要自行评估代理可信度。
+- 浏览器直接请求所选 Provider；千问、元宝没有 CORS 头，通常需要配置自定义代理；使用代理时请求经过代理，需要自行评估代理可信度。
 - API Key 以明文存在浏览器存储里，因此项目不加载第三方脚本，并用 `rehype-sanitize` 清洗模型返回的 Markdown，降低 XSS 风险。
 - 项目、Prompt、回答和来源都在当前 origin 的 IndexedDB 里。换浏览器、换设备、清站点数据都会看到不同或空的数据。
 - 容器/静态托管只负责发文件，不保存用户数据；要留存请使用应用内导出。
 
 ### 9.2 结果边界
 
-- **来源不是引用。** `web_search_tool_result` 只说明搜索工具返回了这些网页，不说明模型逐句使用了它们。
+- **来源不是引用。** `web_search_tool_result` 只说明搜索工具返回了这些网页，不说明模型逐句使用了它们。元宝的 annotations 更像回答引用，会标记为 `citation`。
 - **首位不是全场第一。** 它只统计已追踪的 Target；回答里可能先提到未追踪公司。
 - **提及不是推荐。** 词面匹配不区分正面、负面、否定或比较语境。
 - **榜单是启发式。** 只对结构化列表/表格有效，可能漏掉散文式推荐。
 - **结果会波动。** 同一问题多次提问答案可能不同；默认重复 3 次就是为了看波动，而不是追求单次确定性。
 - **来源可能失效。** title/URL 由搜索工具返回，可能缺失、过期、被墙或 404；本项目不抓取正文。
 - **平台分类是静态规则。** 未收录的站点会落到“其他”，不影响来源计数，但会影响渠道分布。
-- **费用是估算。** 模型价格和搜索单价会变化，实际以 DeepSeek 账单为准。
-- **模型能力有差异。** 默认 Flash，遇到搜索异常可切 Pro；DeepSeek 文档对 `web_search` 的模型支持说明可能滞后于实测。
-- **CORS 是外部依赖。** 浏览器直连依赖 DeepSeek 允许跨域；未来如果变化，需要自建代理。
-- **代理模式的 UI 限制。** 启动新批次时可以只填代理地址、不填 Key；批次详情里的“继续运行”和“重试失败项”目前仍要求存在 Key。
+- **费用是估算。** 模型价格和搜索单价会变化；只有已收录公开单价的模型显示费用，其余显示“—”，实际以所选平台账单为准。
+- **模型能力有差异。** 豆包需开通联网搜索，千问需要 Workspace 且模型要支持 `web_search`，元宝要用 `hy4` 而不是 `hy4-flash`。
+- **CORS 是外部依赖。** DeepSeek、豆包目前可直连；千问、元宝不返回浏览器 CORS 头，纯静态直连通常失败，需要自建代理。
+- **代理模式的 UI 限制。** 启动新批次时可以只填代理地址、不填 Key；批次详情里的“继续运行”和“重试失败项”会按该批次的平台读取 Key 或代理地址。
 
 ### 9.3 数据版本
 
@@ -535,7 +557,7 @@ Run 里保存了 `appVersion` 和 `schemaVersion`。修改 IndexedDB 表结构�
 | 路径 | 负责什么 |
 | --- | --- |
 | `lib/runner.ts` | 建 Run、展开任务、并发、重试、取消、补跑、重试失败项 |
-| `lib/providers/deepseek.ts` | Anthropic 兼容请求、工具调用解析、错误映射、Key 测试 |
+| `lib/providers/` | Provider 注册表、Anthropic / Responses 请求与解析、错误映射、Key 测试 |
 | `lib/analysis/mentions.ts` | 别名匹配、上下文、推荐榜解析、榜单位次回填 |
 | `lib/analysis/sources.ts` | URL 规范化、域名解析、来源分类、Answer Link 提取 |
 | `lib/analysis/metrics.ts` | 所有指标、对比、洞察规则、费用估算 |
@@ -555,6 +577,8 @@ Run 里保存了 `appVersion` 和 `schemaVersion`。修改 IndexedDB 表结构�
    pnpm test lib/analysis/mentions.test.ts
    pnpm test lib/analysis/sources.test.ts
    pnpm test lib/analysis/metrics.test.ts
+   pnpm test lib/providers/anthropic.test.ts
+   pnpm test lib/providers/responses.test.ts
    ```
 
 4. **重新生成示例数据**：
@@ -576,3 +600,4 @@ Run 里保存了 `appVersion` 和 `schemaVersion`。修改 IndexedDB 表结构�
 - [`docs/adr/0001-static-first-byok.md`](adr/0001-static-first-byok.md)：为什么纯静态 + BYOK
 - [`docs/adr/0002-deepseek-anthropic-web-search.md`](adr/0002-deepseek-anthropic-web-search.md)：为什么用 Anthropic 端点 + 服务端搜索
 - [`docs/adr/0003-sources-not-citations.md`](adr/0003-sources-not-citations.md)：为什么来源和引用分开建模
+- [`docs/adr/0004-multi-provider-adapters.md`](adr/0004-multi-provider-adapters.md)：为什么多平台 Anthropic 优先、Responses 兜底
