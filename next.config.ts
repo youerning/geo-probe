@@ -15,6 +15,9 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: devOrigins,
   basePath: basePath || undefined,
   assetPrefix: basePath || undefined,
+  experimental: {
+    agentUpgrade: "security",
+  },
   images: {
     unoptimized: true,
   },
