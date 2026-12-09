@@ -1,3 +1,5 @@
+简体中文 | [English](README.en.md)
+
 # GEO Probe
 
 **你的品牌，被 AI 提到了吗？**
@@ -12,7 +14,7 @@
 [![Docker](https://img.shields.io/badge/docker-youerning%2Fgeo--probe-blue?logo=docker)](https://hub.docker.com/r/youerning/geo-probe)
 [![PRs](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-[在线演示](https://geo-probe.youerning.top) · [快速开始](#快速开始) · [部署](#部署) · [English quickstart](#english-quickstart)
+[在线演示](https://geo-probe.youerning.top) · [快速开始](#快速开始) · [部署](#部署) · [English](README.en.md)
 
 ![GEO Probe 仪表盘](docs/screenshots/dashboard.png)
 
@@ -303,23 +305,8 @@ pnpm demo:generate
 
 [MIT](LICENSE) © 2026 youer
 
-由 [深圳市元构场智能科技有限公司](https://www.yuangouchang.com) 开源。
-
 ---
 
-## English quickstart
+## English
 
-GEO Probe is a static, local-first GEO (Generative Engine Optimization) brand-mention probe. It asks DeepSeek, Doubao, Qwen, or Yuanbao a batch of real user questions, detects whether your company/product is mentioned, tracks competitor share of voice, and records the web sources the model retrieved.
-
-```bash
-pnpm install
-pnpm dev
-```
-
-Open `http://localhost:3000`, load the demo data (no API key needed), or create a project and add the API key for your chosen provider in Settings. Qwen and Yuanbao usually need a proxy because their APIs do not send browser CORS headers.
-
-Deploy the static `out/` folder anywhere: Cloudflare Workers/Pages, Vercel, GitHub Pages, Netlify, or any static host. Or run the published image: `docker run -d -p 8080:80 youerning/geo-probe:latest` (also on `ghcr.io/youerning/geo-probe`).
-
-**Important**: “citation” in this project means **brand mention in the answer**, not a sentence-level web citation. Retrieved sources are shown separately from answer links. Results vary between runs; the default is 3 repeats per prompt.
-
-MIT licensed. Built by [Yuangouchang](https://www.yuangouchang.com).
+完整的英文文档见 [README.en.md](README.en.md)。
