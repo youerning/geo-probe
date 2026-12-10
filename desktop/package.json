@@ -1,0 +1,77 @@
+{
+  "name": "geo-probe-desktop",
+  "productName": "GEO Probe",
+  "version": "0.1.1",
+  "private": true,
+  "description": "GEO Probe desktop shell (Electron) — direct provider access without browser CORS.",
+  "author": {
+    "name": "深圳市元构场智能科技有限公司",
+    "url": "https://www.yuangouchang.com"
+  },
+  "license": "MIT",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare:renderer": "node scripts/copy-renderer.mjs",
+    "start": "pnpm build && pnpm prepare:renderer && electron .",
+    "dev": "pnpm build && electron . --dev",
+    "dist": "pnpm build && pnpm prepare:renderer && electron-builder",
+    "dist:mac": "pnpm build && pnpm prepare:renderer && electron-builder --mac",
+    "dist:win": "pnpm build && pnpm prepare:renderer && electron-builder --win"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5"
+  },
+  "build": {
+    "appId": "com.youerning.geo-probe",
+    "productName": "GEO Probe",
+    "asar": true,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "renderer",
+        "to": "renderer"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        }
+      ],
+      "artifactName": "GEO-Probe-${version}-${arch}.${ext}"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "GEO-Probe-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "GEO-Probe-${version}-${arch}-setup.${ext}"
+    }
+  }
+}

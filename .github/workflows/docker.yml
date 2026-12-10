@@ -12,6 +12,7 @@ on:
     paths-ignore:
       - "**.md"
       - "docs/**"
+      - "desktop/**"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
 

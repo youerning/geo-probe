@@ -10,6 +10,10 @@ GEO Probe：纯静态、本地优先的 GEO 品牌提及检测工具。Next.js 1
 - `pnpm test lib/analysis/mentions.test.ts` — 跑单个测试文件。
 - `pnpm preview` — 预览静态导出结果（`pnpm dlx serve out`）。
 - `pnpm demo:generate` — 重新生成 `public/demo/demo-data.json`；读取 `.env` 的 `DEEPSEEK_API_KEY`，约 30 次真实调用、$0.3。
+- `pnpm desktop:install` — 安装 `desktop/` 的 Electron 依赖（独立 lockfile，不并入根 workspace）。
+- `pnpm desktop:dev` — 先在另一个终端跑 `pnpm dev`；Electron 加载 `http://localhost:3000`。
+- `pnpm desktop:start` — 先构建 `out/`，再用 `app://` 加载本地静态导出。
+- `pnpm desktop:dist` — 打当前平台安装包到 `desktop/release/`。
 - `docker build -t geo-probe:dev .` → `docker run --rm -p 8080:80 geo-probe:dev` — 验证镜像（nginx 托管 `out/`）。
 
 ## 架构入口
@@ -17,6 +21,9 @@ GEO Probe：纯静态、本地优先的 GEO 品牌提及检测工具。Next.js 1
 - `app/`：静态导出的页面；所有数据页都是 client component。
 - `lib/analysis/`：提及匹配、来源规范化、指标计算。改这里必须跑测试。
 - `lib/providers/`：多平台 provider 注册表 + Anthropic / OpenAI Responses 适配器；DeepSeek/豆包/千问用 Anthropic，元宝用 Responses。
+- `lib/providers/transport.ts`：请求出口 seam；默认浏览器 `fetch`，桌面版切到 IPC。
+- `lib/desktop/bridge.ts`：preload 桥的渲染进程类型 + Desktop Transport 适配器。
+- `desktop/`：Electron 壳；主进程用 `app://geo-probe/` 托管 `out/`，Provider 请求在主进程发出。
 - `lib/api-key.ts`：按平台分别保存 API Key；旧 DeepSeek Key 自动迁移。
 - `lib/runner.ts`：批次执行、重试、取消/恢复。
 - `lib/db/`：Dexie / IndexedDB；没有后端或数据库服务。
@@ -37,6 +44,12 @@ GEO Probe：纯静态、本地优先的 GEO 品牌提及检测工具。Next.js 1
 - 元宝只有 annotations，没有完整检索结果；来源必须标记为 `citation`（回答引用），不要当成 Retrieved Source。
 - 示例数据是真实 AI 回答快照，含公开价格和行业评论，有免责声明；不要默认当成脏数据清理。重新生成后必须检查电话、邮箱、身份证、法定代表人等 PII 再提交。
 - 不要提交 `out/`、`.next/`、`.env`、Playwright 快照。
+- 桌面版不关闭 `webSecurity`、不把 Provider 请求放回渲染层：绕过 CORS 只允许走 `desktop/src/main.ts` 的 IPC。
+- `desktop/src/ipc.ts` 和 `lib/desktop/bridge.ts` 是同一份 IPC 契约的两半，改一边必须同步另一边。
+- `desktop/` 是独立 pnpm 项目：不要加进根 `pnpm-workspace.yaml` 或根 `package.json` 依赖，否则 Workers/Docker 构建会安装 Electron。
+- `app://` 静态托管必须保留 `trailingSlash` 的 `index.html` 映射；不要改回 `file://`，Chromium 在 file 源下禁止 `fetch()`，示例数据会加载失败。
+- 桌面版 API Key 仍在 localStorage，还没接 `safeStorage`；文档不要宣称 Key 被系统钥匙串加密。
+- 桌面图标直接复用网页版 `app/icon.svg`；改网页图标后要用 `desktop/build/icon.html` 重新生成 `desktop/build/icon.png`（1024×1024），再打包。
 
 ## 容易踩的坑
 
@@ -65,7 +78,7 @@ GEO Probe：纯静态、本地优先的 GEO 品牌提及检测工具。Next.js 1
 
 ## 发版
 
-版本号手工维护，三处必须同步：`package.json` 的 `version`、`lib/config.ts` 的 `APP_VERSION`；改 IndexedDB 表结构时再加 `SCHEMA_VERSION` 和 Dexie 新 version。
+版本号手工维护，四处必须同步：根 `package.json` 的 `version`、`desktop/package.json` 的 `version`、`lib/config.ts` 的 `APP_VERSION`；改 IndexedDB 表结构时再加 `SCHEMA_VERSION` 和 Dexie 新 version。
 
 语义化版本：修 bug → patch，新功能 → minor，破坏兼容 → major。0.x 阶段允许 minor 带破坏性变更，但要在 README 写清楚。
 
@@ -86,3 +99,24 @@ curl -sI http://127.0.0.1:8080/ | grep -i 'content-security-policy'
 - `v*` tag 发了就别删了重打，同名版本内容必须一致；发错了就发下一个 patch。
 - 纯文档改动不触发镜像构建（workflow 里 `paths-ignore` 了 `**.md`、`docs/**`、`ci.yml`），tag push 不受此限制。
 - GHCR 包必须保持 public，它是 Docker Hub 拉不动时的备用源。
+- 打 `v*` tag 后 `Desktop` workflow 会并行构建 macOS arm64/x64 dmg 和 Windows x64 安装器/zip，并挂到同一个 GitHub Release；等它变绿再检查下载链接。
+- 桌面版不签名：改签名策略前不要打开 `CSC_LINK` / 公证；CI 里 `CSC_IDENTITY_AUTO_DISCOVERY=false` 是故意的。
+- `desktop/pnpm-lock.yaml` 必须提交，`Desktop` workflow 用 `--frozen-lockfile`。
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

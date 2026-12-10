@@ -1,5 +1,7 @@
 import { ProviderApiError } from "./errors";
 import { buildHeaders } from "./registry";
+import { getHttpTransport, type TransportResponse } from "./transport";
+import { isDesktop } from "@/lib/desktop/bridge";
 import type { ProviderDefinition } from "./types";
 
 const DEFAULT_TIMEOUT_MS = 180_000;
@@ -20,10 +22,9 @@ function parseErrorBody(raw: string): { message: string; code?: string } {
 }
 
 function isAbortOrTimeout(error: unknown): boolean {
-  return (
-    error instanceof DOMException &&
-    (error.name === "AbortError" || error.name === "TimeoutError")
-  );
+  if (!error || typeof error !== "object") return false;
+  const name = (error as { name?: string }).name;
+  return name === "AbortError" || name === "TimeoutError";
 }
 
 function statusMessage(provider: ProviderDefinition, status: number): string {
@@ -53,13 +54,14 @@ export async function postProviderJson(params: {
   const timeout = AbortSignal.timeout(timeoutMs);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
-  let response: Response;
+  let response: TransportResponse;
   try {
-    response = await fetch(endpoint, {
+    response = await getHttpTransport()(endpoint, {
       method: "POST",
       headers: buildHeaders(provider.id, apiKey),
       body: JSON.stringify(body),
       signal: combined,
+      timeoutMs,
     });
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -72,8 +74,8 @@ export async function postProviderJson(params: {
 
     const detail = error instanceof Error ? error.message : String(error);
     const corsHint =
-      provider.cors === "unsupported"
-        ? "该平台的接口不允许浏览器直连，请在设置里配置代理地址。"
+      provider.cors === "unsupported" && !isDesktop()
+        ? "该平台的接口不允许浏览器直连，请在设置里配置代理地址，或使用桌面版。"
         : "请检查网络，或在设置里配置代理地址。";
     throw new ProviderApiError(`${provider.name} 网络请求失败：${detail}。${corsHint}`, {
       retryable: true,

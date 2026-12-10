@@ -102,7 +102,7 @@ export const PROVIDER_DEFINITIONS: Record<ProviderId, ProviderDefinition> = {
     keyHint: "火山方舟控制台 → API Key",
     notes: [
       "需要先在火山方舟开通「豆包搜索 custom 版」和对应模型，否则会报 AccessDenied。",
-      "浏览器可直连；如果网络失败，请在设置里配置代理地址。",
+      "网页版和桌面版都可直连；如果网络失败，请在设置里配置代理地址。",
     ],
     supportsMaxToolCalls: false,
   },
@@ -123,7 +123,7 @@ export const PROVIDER_DEFINITIONS: Record<ProviderId, ProviderDefinition> = {
     notes: [
       "需要填写 Workspace，或在设置里配置代理地址。",
       "不同模型对联网搜索的支持不同，请确认所选模型支持 web_search。",
-      "接口不返回浏览器 CORS 头，纯静态页面直连通常会被拦截，建议配置代理。",
+      "接口不返回浏览器 CORS 头，网页版直连通常会被拦截；桌面版可直连，也可配置代理。",
     ],
     requiresWorkspace: true,
     supportsMaxToolCalls: false,
@@ -145,7 +145,7 @@ export const PROVIDER_DEFINITIONS: Record<ProviderId, ProviderDefinition> = {
       "元宝目前只支持 Responses 协议，不支持 Anthropic 格式。",
       "请使用 hy4；hy4-flash 不支持联网搜索。",
       "接口只返回回答引用 annotations，没有完整检索结果；来源列表会标记为「回答引用」。",
-      "接口不返回浏览器 CORS 头，纯静态页面直连通常会被拦截，建议配置代理。",
+      "接口不返回浏览器 CORS 头，网页版直连通常会被拦截；桌面版可直连，也可配置代理。",
     ],
     supportsMaxToolCalls: false,
   },

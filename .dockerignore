@@ -19,6 +19,7 @@ coverage
 docs
 examples
 scripts
+desktop
 *.log
 .DS_Store
 README.md

@@ -1,0 +1,7 @@
+# desktop/ 是独立的 Electron 项目：不要把它并入仓库根的 pnpm workspace，
+# 否则 Cloudflare / Docker 构建也会被迫安装 Electron。
+#
+# electron-winstaller 的 install 脚本只给 Squirrel.Windows 选 7-Zip 架构；
+# 本项目用 NSIS，不需要它，直接跳过构建脚本以避免 pnpm 的审批报错。
+ignoredBuiltDependencies:
+  - electron-winstaller

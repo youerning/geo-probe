@@ -11,7 +11,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "demo:generate": "tsx scripts/generate-demo.ts"
+    "demo:generate": "tsx scripts/generate-demo.ts",
+    "desktop:install": "pnpm --dir desktop install",
+    "desktop:start": "pnpm build && pnpm --dir desktop start",
+    "desktop:dev": "pnpm --dir desktop dev",
+    "desktop:dist": "pnpm build && pnpm --dir desktop dist"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

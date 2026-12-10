@@ -1,0 +1,91 @@
+name: Desktop
+
+# 桌面版只在打 v* tag 时构建发布；日常改动不产生安装包。
+# 产物：macOS arm64/x64 dmg、Windows x64 NSIS 安装器 + zip。
+# 不签名、不公证，README 说明 Gatekeeper / SmartScreen 的绕过方式。
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: mac
+          - os: windows-latest
+            target: win
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.11.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build static site
+        run: pnpm build
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: pnpm install --frozen-lockfile
+
+      - name: Compile desktop shell
+        working-directory: desktop
+        run: pnpm build
+
+      - name: Copy static export
+        working-directory: desktop
+        run: node scripts/copy-renderer.mjs
+
+      - name: Package macOS
+        if: matrix.target == 'mac'
+        working-directory: desktop
+        run: pnpm exec electron-builder --mac --arm64 --x64 --publish never
+
+      - name: Package Windows
+        if: matrix.target == 'win'
+        working-directory: desktop
+        run: pnpm exec electron-builder --win --x64 --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geo-probe-desktop-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.exe
+
+      - name: Attach installers to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.exe

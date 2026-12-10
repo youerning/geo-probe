@@ -90,9 +90,20 @@ pnpm dev
 
 - 每个平台的 Key 分开保存；切换平台不会覆盖。
 - 模型下拉是建议值，也可以直接输入该平台支持的自定义模型 ID。
-- 千问、元宝在纯静态页面里直连通常会被浏览器 CORS 拦截。可以先保存 Key 直接尝试，失败后按提示配置「自定义 API 地址」代理。
+- 千问、元宝在纯静态页面里直连通常会被浏览器 CORS 拦截。可以先保存 Key 直接尝试，失败后按提示配置「自定义 API 地址」代理。桌面版没有这个限制，见下方「桌面版」。
 - 元宝只返回回答里的 `url_citation` annotations，没有完整的 `web_search_tool_result`。本项目会把这些 URL 记入来源并标记为「回答引用」，但它不等于完整检索结果。
 - 非 DeepSeek 平台暂时没有可靠的公开单价，费用估算显示为「—」。
+
+## 桌面版（macOS / Windows）
+
+千问、元宝的接口不返回浏览器 CORS 头，网页版需要自建代理。桌面版把探测请求放到应用主进程里发出，四个平台都可以直连官方端点，不需要代理。
+
+- **下载**：GitHub Releases 里的 `GEO-Probe-<版本>-<架构>.dmg`、`-setup.exe` 或免安装 `.zip`。
+- **macOS**：arm64 和 x64 各一个 dmg。首次打开被 Gatekeeper 拦住时，右键应用选「打开」，或执行 `xattr -dr com.apple.quarantine "/Applications/GEO Probe.app"`。
+- **Windows**：x64 NSIS 安装器，或直接解压 zip 运行。SmartScreen 提示时点「更多信息 → 仍要运行」。
+- 安装包没有代码签名，也没有静默自动更新；设置页会显示当前版本，并可跳转到 Releases 检查更新。
+- 数据仍然只存在本机（IndexedDB），和网页版一样可以用设置里的 JSON 导入/导出迁移；两端 origin 不同，API Key 需要重新填写。
+- 自定义代理地址仍然可用，但只是可选项。
 
 ## 部署
 
@@ -234,6 +245,7 @@ Prompt
 - 没有后端，没有遥测，没有第三方统计脚本。
 - API Key 只保存在浏览器 `localStorage`（可选仅 `sessionStorage`），并直接发送给你选择的 AI 平台。
 - 项目、提示词、回答、来源全部在浏览器 IndexedDB。
+- 桌面版没有 CORS 限制，但请求仍只发往你选择的 AI 平台；数据和 Key 的存放位置与网页版一致。
 - 导出的 JSON/CSV 包含完整回答和来源，可能含第三方内容；**API Key 永远不会被导出**。
 - 如果配置了自定义代理，请求会经过代理；请自行评估代理的可信度。
 
@@ -246,7 +258,7 @@ Prompt
 - 来源标题/URL 由各家搜索工具返回，可能缺失、过期或被墙；本项目不做页面正文抓取。
 - 榜单解析是启发式的，只对编号/项目符号列表有效；以完整回答为准。
 - 各平台 API 能力和模型名会变化：豆包需要开通联网搜索，千问需要 Workspace 且模型要支持 `web_search`，元宝要用 `hy4` 而不是 `hy4-flash`。
-- 千问、元宝没有浏览器 CORS 头，纯静态直连通常会被拦截；自定义代理是正式使用路径。
+- 千问、元宝没有浏览器 CORS 头，网页版纯静态直连通常会被拦截，需要自定义代理；桌面版可以直连。
 - 元宝只有回答引用 annotations，没有完整检索结果；来源分析会标记为 `citation`，不能和完整 Retrieved Source 直接比较。
 - 示例数据是真实 AI 回答的快照，里面的价格、套餐、公司信息可能来自过时页面；以官方最新信息为准。
 
@@ -269,6 +281,11 @@ pnpm lint         # ESLint
 pnpm typecheck    # tsc --noEmit
 pnpm test         # Vitest
 pnpm demo:generate # 重新生成示例数据（需要 .env 里的 DEEPSEEK_API_KEY）
+
+pnpm desktop:install # 安装 desktop/ 的 Electron 依赖（独立 lockfile）
+pnpm desktop:dev     # 另开终端先跑 pnpm dev；Electron 加载 http://localhost:3000
+pnpm desktop:start   # 构建 out/ 后用 app:// 加载本地静态文件
+pnpm desktop:dist    # 打当前平台安装包到 desktop/release/
 ```
 
 目录：
@@ -278,9 +295,11 @@ app/                 Next.js 页面（静态导出）
 components/          UI、图表、抽屉、表单
 lib/analysis/        提及匹配、来源规范化、指标计算
 lib/providers/       多平台适配器（Anthropic Messages / OpenAI Responses）
+lib/desktop/         桌面桥：渲染进程侧的类型与 Transport 适配器
 lib/db/              Dexie / IndexedDB
 lib/export/          JSON / CSV / Markdown
 lib/demo/            示例数据种子
+desktop/             Electron 壳（独立 pnpm 项目，app:// 托管 out/）
 scripts/             示例数据生成
 examples/            Cloudflare Worker 代理示例
 public/demo/         示例数据 JSON

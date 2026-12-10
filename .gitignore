@@ -52,3 +52,9 @@ next-env.d.ts
 
 # playwright-cli snapshots saved to the repo root
 /*.yml
+
+# desktop shell (Electron)
+/desktop/node_modules
+/desktop/dist
+/desktop/renderer
+/desktop/release

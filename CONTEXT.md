@@ -34,6 +34,20 @@ _Avoid_: 渠道、厂商（“渠道”在本项目专指来源渠道）
 Provider 使用的请求/响应协议：Anthropic Messages 或 OpenAI Responses。DeepSeek/豆包/千问优先用 Anthropic 兼容端点，元宝只用 Responses。
 _Avoid_: API 格式（太泛）
 
+### 分发形态
+
+**Desktop App（桌面版）**:
+把同一套 GEO Probe 打包成可安装的本地应用。它和网页版共享同一套探测逻辑，区别在于探测请求不再受浏览器同源策略约束。
+_Avoid_: 客户端、原生应用
+
+**Transport（请求通道）**:
+Probe 请求离开应用的方式。网页版是浏览器直连；桌面版由应用进程代为发出。
+_Avoid_: 代理（代理是用户自建的中转服务，和 Transport 不是一回事）
+
+**Direct Access（直连）**:
+Probe 不经过任何中转，直接请求 Provider 的官方端点。网页版对部分 Provider 做不到，桌面版可以。
+_Avoid_: 免代理（“代理”特指用户配置的中转地址）
+
 ### 结果
 
 **Mention（引用）**:

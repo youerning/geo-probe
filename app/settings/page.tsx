@@ -30,6 +30,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { CompetitorEditor } from "@/components/competitor-editor";
+import { DesktopCard } from "@/components/desktop/desktop-card";
 import { DeleteProjectDialog } from "@/components/layout/delete-project-dialog";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -722,6 +723,8 @@ export default function SettingsPage() {
             <ExternalLink className="size-3.5 text-muted-foreground" />
           </a>
         </div>
+
+        <DesktopCard />
 
         <Separator />
 

@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 1024px;
+        height: 1024px;
+        background: transparent;
+      }
+      img {
+        display: block;
+        width: 1024px;
+        height: 1024px;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- 桌面图标直接使用网页版的 app/icon.svg，避免两套图标漂移。
+         重新生成 icon.png：在 desktop/ 下执行
+         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+           --headless=new --disable-gpu --hide-scrollbars \
+           --default-background-color=00000000 --window-size=1024,1024 \
+           --screenshot=build/icon.png file://$PWD/build/icon.html -->
+    <img src="../../app/icon.svg" alt="" />
+  </body>
+</html>

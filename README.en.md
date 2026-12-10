@@ -90,9 +90,20 @@ The default provider is DeepSeek with model `deepseek-v4-flash`, 3 repeats per p
 
 - Keys are stored per provider; switching providers doesn't overwrite them.
 - The model dropdown shows suggestions, but you can type any custom model ID the provider supports.
-- On a purely static page, Qwen and Yuanbao are usually blocked by browser CORS. You can save the key and try directly first, then configure a "custom API base URL" proxy if it fails.
+- On a purely static page, Qwen and Yuanbao are usually blocked by browser CORS. You can save the key and try directly first, then configure a "custom API base URL" proxy if it fails. The desktop app has no such limit (see below).
 - Yuanbao only returns `url_citation` annotations from the answer, not a full `web_search_tool_result`. This project records those URLs as sources tagged "answer citation", but they are not the complete retrieved set.
 - Providers other than DeepSeek lack reliable public pricing, so cost estimates show "—".
+
+## Desktop app (macOS / Windows)
+
+Qwen and Yuanbao don't return browser CORS headers, so the web app needs a proxy. The desktop app sends probes from its main process instead, so all four providers can talk to their official endpoints directly.
+
+- **Download**: `GEO-Probe-<version>-<arch>.dmg`, `-setup.exe`, or the portable `.zip` from GitHub Releases.
+- **macOS**: separate arm64 and x64 dmgs. If Gatekeeper blocks the first launch, right-click the app and choose Open, or run `xattr -dr com.apple.quarantine "/Applications/GEO Probe.app"`.
+- **Windows**: x64 NSIS installer, or unzip the portable build. On SmartScreen, choose "More info → Run anyway".
+- Builds are unsigned and have no silent auto-update. Settings shows the current version and links to Releases for a manual update check.
+- Data still lives locally in IndexedDB. Use the JSON export/import in Settings to move data between the web and desktop apps; because the origins differ, API keys must be entered again.
+- A custom proxy URL remains available, but is optional.
 
 ## Deployment
 
@@ -234,6 +245,7 @@ This isn't meant to prove "we're good" — it illustrates a common problem: **AI
 - No backend, no telemetry, no third-party analytics scripts.
 - API keys are stored only in browser `localStorage` (optionally `sessionStorage` only) and sent directly to the AI provider you choose.
 - Projects, prompts, answers, and sources all live in browser IndexedDB.
+- The desktop app has no CORS limit, but requests still only go to the AI provider you choose; keys and data are stored in the same places as in the web app.
 - Exported JSON/CSV includes full answers and sources and may contain third-party content; **API keys are never exported**.
 - If you configure a custom proxy, requests go through it; assess the proxy's trustworthiness yourself.
 
@@ -246,7 +258,7 @@ This isn't meant to prove "we're good" — it illustrates a common problem: **AI
 - Source titles/URLs come from each provider's search tool and may be missing, stale, or blocked; this project does not fetch page bodies.
 - Recommendation-list parsing is heuristic and only works for numbered/bulleted lists; the full answer is authoritative.
 - Provider capabilities and model names change: Doubao needs web search enabled, Qwen needs a Workspace and a `web_search`-capable model, and Yuanbao requires `hy4`, not `hy4-flash`.
-- Qwen and Yuanbao don't send browser CORS headers, so direct static access is usually blocked; a custom proxy is the supported path.
+- Qwen and Yuanbao don't send browser CORS headers, so direct static access is usually blocked; a custom proxy is the supported path for the web app, while the desktop app connects directly.
 - Yuanbao only provides answer-citation annotations, not full retrieval results; source analysis tags them `citation` and they aren't directly comparable to full Retrieved Sources.
 - Demo data is a snapshot of real AI answers; prices, plans, and company details in it may come from outdated pages. Always defer to the provider's latest official information.
 
@@ -269,6 +281,11 @@ pnpm lint         # ESLint
 pnpm typecheck    # tsc --noEmit
 pnpm test         # Vitest
 pnpm demo:generate # regenerate demo data (needs DEEPSEEK_API_KEY in .env)
+
+pnpm desktop:install # install Electron dependencies in desktop/ (separate lockfile)
+pnpm desktop:dev     # run pnpm dev in another terminal; Electron loads http://localhost:3000
+pnpm desktop:start   # build out/, then load it over app://
+pnpm desktop:dist    # package the current platform into desktop/release/
 ```
 
 Layout:
@@ -278,9 +295,11 @@ app/                 Next.js pages (static export)
 components/          UI, charts, drawers, forms
 lib/analysis/        mention matching, source normalization, metrics
 lib/providers/       multi-provider adapters (Anthropic Messages / OpenAI Responses)
+lib/desktop/         desktop bridge types and transport adapter (renderer side)
 lib/db/              Dexie / IndexedDB
 lib/export/          JSON / CSV / Markdown
 lib/demo/            demo data seed
+desktop/             Electron shell (separate pnpm project, serves out/ over app://)
 scripts/             demo data generation
 examples/            Cloudflare Worker proxy example
 public/demo/         demo data JSON
