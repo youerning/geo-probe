@@ -44,7 +44,7 @@ export {
 };
 
 export const APP_NAME = "GEO Probe";
-export const APP_VERSION = "0.1.1";
+export const APP_VERSION = "0.2.0";
 export const SCHEMA_VERSION = 1;
 export const DEMO_DATA_VERSION = 1;
 
